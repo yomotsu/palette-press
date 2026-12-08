@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
 import { t, translateDocument } from './i18n.mjs';
-import { clampColors, colorsToSlider, maxColorsFor, sliderRangeFor, sliderToColors } from './lib/colors.mjs';
+import { clampColors, maxColorsFor, MIN_COLORS } from './lib/colors.mjs';
 import { displayOrder } from './palette-order.mjs';
 import { readImageSize } from './lib/image-size.mjs';
 import { extensionOf, filesFromDataTransfer, hasThumbnail, isSupported, outputName, uniquePaths } from './files.mjs';
@@ -126,15 +126,43 @@ function saveSettings() {
 
 function renderSettings() {
 
-	const range = sliderRangeFor( settings.format );
-	elements.colors.min = range.min;
-	elements.colors.max = range.max;
-	elements.colors.value = colorsToSlider( settings.colors, settings.format );
+	elements.colors.min = MIN_COLORS;
+	elements.colors.max = maxColorsFor( settings.format );
+	elements.colors.value = settings.colors;
 	elements.colorsNumber.max = maxColorsFor( settings.format );
 	elements.colorsNumber.value = settings.colors;
 	elements.dither.checked = settings.dither;
 	document.querySelector( `input[name="format"][value="${ settings.format }"]` ).checked = true;
 	elements.formatHint.textContent = t( settings.format === 'jxl' ? 'settings.jxlHint' : 'settings.pngHint' );
+
+}
+
+// The PNG-8 slider is linear like JPEG XL's, so the thumb sits in proportion to the count,
+// but it snaps to the nearest power of two.
+function nearestPowerOfTwo( value ) {
+
+	const lower = 2 ** Math.floor( Math.log2( value ) );
+	return value - lower < lower * 2 - value ? lower : lower * 2;
+
+}
+
+function sliderColors( value ) {
+
+	const colors = clampColors( value, settings.format );
+	return settings.format === 'png' ? Math.min( maxColorsFor( 'png' ), nearestPowerOfTwo( colors ) ) : colors;
+
+}
+
+// Arrow keys would move a snapping slider by one and land back on the same power of two,
+// so on PNG-8 they double or halve the count instead.
+function handleColorsKeydown( event ) {
+
+	if ( settings.format !== 'png' ) return;
+	const up = event.key === 'ArrowUp' || event.key === 'ArrowRight' || event.key === 'PageUp';
+	const down = event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'PageDown';
+	if ( ! up && ! down ) return;
+	event.preventDefault();
+	updateSettings( { colors: sliderColors( up ? settings.colors * 2 : settings.colors / 2 ) } );
 
 }
 
@@ -1095,7 +1123,8 @@ function setupPreviewEvents() {
 
 function setupEvents() {
 
-	elements.colors.addEventListener( 'input', () => updateSettings( { colors: sliderToColors( elements.colors.value, settings.format ) } ) );
+	elements.colors.addEventListener( 'input', () => updateSettings( { colors: sliderColors( elements.colors.value ) } ) );
+	elements.colors.addEventListener( 'keydown', handleColorsKeydown );
 	elements.colorsNumber.addEventListener( 'change', () => updateSettings( { colors: elements.colorsNumber.value } ) );
 	elements.dither.addEventListener( 'change', () => updateSettings( { dither: elements.dither.checked } ) );
 	for ( const radio of document.querySelectorAll( 'input[name="format"]' ) ) {
