@@ -45,6 +45,7 @@ const elements = {
 	formatHint: $( '#format-hint' ),
 	saveZip: $( '#save-zip' ),
 	resetSettings: $( '#reset-settings' ),
+	appVersion: $( '#app-version' ),
 	previewOverlay: $( '#preview-overlay' ),
 	previewModal: $( '#preview-modal' ),
 	previewTitle: $( '#preview-title' ),
@@ -1111,6 +1112,7 @@ function setupEvents() {
 }
 
 translateDocument();
+elements.appVersion.textContent = `v${ __APP_VERSION__ }`;
 settings = loadSettings();
 renderSettings();
 setupEvents();

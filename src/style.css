@@ -968,3 +968,9 @@ input[type="checkbox"], input[type="radio"] {
 	margin: 0;
 	font-size: 15px;
 }
+
+.Brand__Version {
+	font-size: 11px;
+	color: var( --muted );
+	font-variant-numeric: tabular-nums;
+}

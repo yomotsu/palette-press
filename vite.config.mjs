@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -7,6 +7,7 @@ const repoRoot = dirname( fileURLToPath( import.meta.url ) );
 const wasmDirectory = resolve( repoRoot, 'vendor/cjxl/wasm' );
 const requiredWasmFiles = [ 'cjxl.mjs', 'cjxl.wasm', 'djxl.mjs', 'djxl.wasm' ];
 const nodeModuleShimId = '\0palette-press-node-module-shim';
+const packageJson = JSON.parse( readFileSync( resolve( repoRoot, 'package.json' ), 'utf8' ) );
 
 // The Emscripten glue imports node:module on its Node.js path; the browser never takes it.
 function nodeModuleShimPlugin() {
@@ -46,6 +47,9 @@ function wasmCheckPlugin() {
 export default defineConfig( {
 	base: './',
 	plugins: [ nodeModuleShimPlugin(), wasmCheckPlugin() ],
+	define: {
+		__APP_VERSION__: JSON.stringify( packageJson.version ),
+	},
 	worker: {
 		format: 'es',
 		plugins: () => [ nodeModuleShimPlugin() ],
