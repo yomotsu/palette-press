@@ -11,111 +11,159 @@
 <body>
 	<div class="App">
 
-		<header class="Header">
-			<h1 class="Header__Title"><img class="Header__Icon" src="favicon.svg" alt="" width="22" height="22">PalettePress</h1>
-			<p class="Header__Tagline" data-i18n="app.tagline">Reduce colors and save as palette-based JPEG XL or PNG-8</p>
-		</header>
+		<main class="Files">
+			<div class="Files__Toolbar">
+				<button class="Button" id="add" type="button" data-i18n="toolbar.add">Add Images</button>
+				<span class="Files__Spacer"></span>
+				<button class="Button -ghost" id="clear-done" type="button" data-i18n="toolbar.clearDone">Remove Completed</button>
+				<button class="Button -ghost" id="clear-all" type="button" data-i18n="toolbar.clearAll">Clear All</button>
+			</div>
 
-		<aside class="Settings">
-			<div class="Field">
-				<label class="Field__Label" for="colors" data-i18n="settings.colors">Colors</label>
-				<div class="Field__Row">
-					<input class="Field__Range" id="colors-range" type="range" min="2" max="256" value="64" aria-label="Colors">
-					<input id="colors" type="number" min="2" max="256" step="1" value="64">
+			<div class="DropZone" id="drop-zone">
+				<div class="EmptyState" id="empty">
+					<p class="EmptyState__Title" data-i18n="empty.title">Drop images or folders here</p>
+					<p class="EmptyState__Subtitle" data-i18n="empty.subtitle">PNG / JPEG / GIF / WebP / AVIF / HEIC / JPEG XL / PPM and more.</p>
 				</div>
+				<table class="FileTable" id="file-table" hidden>
+					<thead>
+						<tr>
+							<th class="FileTable__Cell -select"><input class="FileTable__SelectAll" id="select-all" type="checkbox" aria-label="Select all files" data-i18n-aria-label="files.selectAll"></th>
+							<th class="FileTable__Cell -name" data-i18n="files.columnFile">File</th>
+							<th class="FileTable__Cell -num" data-i18n="files.columnInputSize">Original</th>
+							<th class="FileTable__Cell -num" data-i18n="files.columnOutputSize">Output</th>
+							<th class="FileTable__Cell -num" data-i18n="files.columnRatio">Ratio</th>
+							<th class="FileTable__Cell -colors" data-i18n="files.columnColors">Colors</th>
+							<th class="FileTable__Cell -status" data-i18n="files.columnStatus">Status</th>
+							<th class="FileTable__Cell -actions"></th>
+						</tr>
+					</thead>
+					<tbody id="file-rows"></tbody>
+				</table>
 			</div>
 
-			<div class="Field">
-				<label class="Field__Label" for="quantizer" data-i18n="settings.quantizer">Palette</label>
-				<select id="quantizer"></select>
+			<div class="Files__Footer">
+				<div class="Files__Summary" id="summary"></div>
+				<div class="Progress"><div class="Progress__Track"><div class="Progress__Bar" id="progress-bar"></div></div><span class="Progress__Spinner" id="progress-spinner" aria-hidden="true" hidden></span></div>
+				<button class="Button -ghost" id="cancel" type="button" hidden data-i18n="button.cancel">Cancel</button>
+				<button class="Button -primary" id="convert" type="button" aria-keyshortcuts="Enter" disabled><span id="convert-label" data-i18n="convert.button">Export</span><small class="Button__Shortcut" aria-hidden="true">(Enter)</small></button>
 			</div>
 
-			<div class="Field">
-				<label class="Field__Label" for="dither" data-i18n="settings.dither">Dithering</label>
-				<select id="dither"></select>
-			</div>
-
-			<fieldset class="Field">
-				<legend class="Field__Label" data-i18n="settings.format">Output</legend>
-				<div class="Segmented">
-					<label class="Segmented__Item"><input type="radio" name="format" value="jxl" checked><span>JPEG XL</span></label>
-					<label class="Segmented__Item"><input type="radio" name="format" value="png"><span>PNG-8</span></label>
-				</div>
-			</fieldset>
-
-			<div class="Field" id="effort-field">
-				<label class="Field__Label" for="effort" data-i18n="settings.effort">JXL effort</label>
-				<div class="Field__Row">
-					<input class="Field__Range" id="effort" type="range" min="1" max="10" value="7">
-					<output class="Field__Value" id="effort-value" for="effort">7</output>
-				</div>
-				<p class="Hint" data-i18n="effort.hint">Higher is smaller but slower</p>
-			</div>
-
-			<div class="Actions">
-				<button class="Button -primary" id="preview" type="button" disabled aria-keyshortcuts="Enter" data-i18n="button.preview">Preview</button>
-				<button class="Button" id="download" type="button" disabled data-i18n="button.download">Download</button>
-			</div>
-
-			<div class="Status" id="status" role="status" aria-live="polite"></div>
-
-			<dl class="Stats" id="stats" hidden>
-				<dt data-i18n="stats.source">Original</dt>
-				<dd id="stats-source"></dd>
-				<dt data-i18n="stats.output">Output</dt>
-				<dd id="stats-output">—</dd>
-				<dt data-i18n="stats.colors">Colors</dt>
-				<dd id="stats-colors">—</dd>
-			</dl>
-		</aside>
-
-		<main class="Stage" id="stage">
-			<button class="DropZone" id="drop-zone" type="button">
-				<span class="DropZone__Title" data-i18n="drop.title">Drop an image here</span>
-				<span class="DropZone__Subtitle" data-i18n="drop.subtitle">or click to choose, or paste</span>
-				<span class="DropZone__Formats" data-i18n="drop.formats">PNG / JPEG / GIF / WebP / AVIF / HEIC / JPEG XL / PPM and more</span>
-			</button>
-
-			<div class="Viewer" id="viewer" hidden>
-				<div class="Viewer__Toolbar">
-					<strong class="Viewer__Name" id="file-name"></strong>
-					<span class="Viewer__Spacer"></span>
-					<div class="Segmented -small" id="zoom">
-						<label class="Segmented__Item"><input type="radio" name="zoom" value="fit" checked><span data-i18n="viewer.fit">Fit</span></label>
-						<label class="Segmented__Item"><input type="radio" name="zoom" value="1"><span>100%</span></label>
-						<label class="Segmented__Item"><input type="radio" name="zoom" value="2"><span>200%</span></label>
-						<label class="Segmented__Item"><input type="radio" name="zoom" value="4"><span>400%</span></label>
+			<button class="PreviewOverlay" id="preview-overlay" type="button" aria-label="Close" data-i18n-aria-label="button.close" hidden></button>
+			<section class="Preview" id="preview-modal" aria-label="Preview" data-i18n-aria-label="preview.aria" hidden>
+				<div class="Preview__Panel">
+					<header class="Preview__Header">
+						<div class="Preview__Heading">
+							<strong id="preview-title"></strong>
+							<span class="Hint" id="preview-meta"></span>
+						</div>
+						<div class="Preview__Controls">
+							<div class="Preview__Zoom">
+								<button class="Button -small" id="preview-zoom-out" type="button" aria-label="Zoom Out" data-i18n-aria-label="preview.zoomOut">−</button>
+								<span class="Preview__ZoomValue" id="preview-zoom-value">100%</span>
+								<button class="Button -small" id="preview-zoom-in" type="button" aria-label="Zoom In" data-i18n-aria-label="preview.zoomIn">+</button>
+								<button class="Button -small" id="preview-fit" type="button" data-i18n="preview.fit">Fit</button>
+								<button class="Button -small" id="preview-100" type="button">100%</button>
+							</div>
+							<button class="Button -small" id="preview-close" type="button" data-i18n="button.close">Close</button>
+						</div>
+					</header>
+					<div class="Preview__Stage" id="preview-stage">
+						<div class="Preview__Loading" id="preview-loading" hidden></div>
+						<div class="Preview__Compare" id="preview-compare" hidden>
+							<canvas class="Preview__Canvas" id="preview-reduced"></canvas>
+							<div class="Preview__OriginalClip" id="preview-original-clip">
+								<canvas class="Preview__Canvas" id="preview-original"></canvas>
+							</div>
+						</div>
+						<div class="Preview__Divider" id="preview-divider" role="slider" aria-label="Comparison position" data-i18n-aria-label="preview.divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0" hidden>
+							<span class="Preview__DividerHandle"></span>
+						</div>
 					</div>
-					<button class="Button -small" id="choose" type="button" data-i18n="button.choose">Choose image</button>
-				</div>
-				<div class="Viewer__Scroll" id="viewer-scroll">
-					<div class="Viewer__Frame" id="frame">
-						<canvas class="Viewer__Canvas" id="original-canvas"></canvas>
-						<canvas class="Viewer__Canvas -reduced" id="reduced-canvas" hidden></canvas>
-						<div class="Viewer__Split" id="split" hidden></div>
+					<div class="Preview__Legend"><span data-i18n="preview.legendOriginal">Left: Original</span><span data-i18n="preview.legendReduced">Right: Reduced</span></div>
+					<div class="Preview__Palette">
+						<div class="Preview__PaletteHead"><span class="Preview__PaletteTitle" data-i18n="preview.palette">Palette</span><span class="Hint" id="preview-palette-note"></span></div>
+						<ol class="Palette" id="preview-palette"></ol>
 					</div>
 				</div>
-				<div class="Viewer__Labels" id="viewer-labels" hidden>
-					<span data-i18n="viewer.original">Original</span>
-					<span data-i18n="viewer.reduced">Reduced</span>
-				</div>
-			</div>
-
-			<section class="Palette" aria-labelledby="palette-title">
-				<h2 class="Palette__Title"><span id="palette-title" data-i18n="palette.title">Palette</span> <span class="Hint" id="palette-count"></span></h2>
-				<p class="Hint" id="palette-empty" data-i18n="palette.empty">Press Preview to build the palette.</p>
-				<ol class="Palette__Swatches" id="palette"></ol>
 			</section>
 		</main>
 
-		<footer class="Footer">
-			<a href="https://github.com/yomotsu/palette-press">GitHub</a>
-			<a href="licenses/THIRD_PARTY_NOTICES.txt" data-i18n="footer.licenses">Licenses</a>
-		</footer>
+		<aside class="Settings">
+
+			<header class="Brand">
+				<img class="Brand__Icon" src="favicon.svg" alt="" width="20" height="20">
+				<h1 class="Brand__Title">PalettePress</h1>
+			</header>
+
+			<section class="Settings__Section">
+				<h2 class="Settings__Heading" data-i18n="settings.reduction">Color Reduction</h2>
+
+				<div class="Field">
+					<div class="Field__Head">
+						<label class="Field__Label" for="colors" data-i18n="settings.colors">Colors</label>
+						<input id="colors-number" type="number" min="2" max="256" step="1" aria-label="Colors">
+					</div>
+					<input id="colors" type="range" min="2" max="256" step="1">
+					<p class="Hint" data-i18n="settings.colorsHint">Every file uses this many colors at most, each with its own palette.</p>
+				</div>
+
+				<label class="LabeledInput"><span data-i18n="settings.quantizer">Palette</span>
+					<select id="quantizer"></select>
+				</label>
+
+				<label class="LabeledInput"><span data-i18n="settings.dither">Dithering</span>
+					<select id="dither"></select>
+				</label>
+			</section>
+
+			<section class="Settings__Section">
+				<h2 class="Settings__Heading" data-i18n="settings.output">Output</h2>
+
+				<div class="Segmented" role="radiogroup">
+					<label class="Segmented__Option"><input type="radio" name="format" value="jxl"> <span>JPEG XL</span></label>
+					<label class="Segmented__Option"><input type="radio" name="format" value="png"> <span>PNG-8</span></label>
+				</div>
+				<p class="Hint" id="format-hint"></p>
+
+				<button class="Button -primary -wide Settings__Zip" id="save-zip" type="button" disabled data-i18n="output.saveZip">Save All as ZIP</button>
+			</section>
+
+			<button class="Button -ghost -wide Settings__Reset" id="reset-settings" type="button" data-i18n="settings.reset">Reset Settings</button>
+			<div class="WebNotice">
+				<p data-i18n="web.privacy">Images are processed in your browser and are never uploaded.</p>
+				<p><a href="https://github.com/yomotsu/palette-press" target="_blank" rel="noopener" data-i18n="web.source">Source code</a></p>
+				<p><a href="licenses/THIRD_PARTY_NOTICES.txt" data-i18n="web.licenses">Licenses</a></p>
+			</div>
+		</aside>
 
 	</div>
 
-	<input id="file-input" type="file" accept="image/*,.jxl,.heic,.heif,.pbm,.pgm,.ppm,.pnm,.pam,.pfm,.pgx" hidden>
+	<template id="row-template">
+		<tr class="FileTable__Row">
+			<td class="FileTable__Cell -select"><input class="FileTable__RowSelect" type="checkbox" aria-label="Select this item" data-i18n-aria-label="row.select"></td>
+			<td class="FileTable__Cell -name">
+				<div class="FileCell">
+					<div class="FileCell__Thumbnail" aria-hidden="true">
+						<span class="FileCell__Placeholder"></span>
+						<img class="FileCell__Image" alt="" draggable="false" decoding="async" hidden>
+					</div>
+					<div class="FileCell__Label"><span class="FileCell__Name"></span><span class="FileCell__Dir"></span></div>
+				</div>
+			</td>
+			<td class="FileTable__Cell -num"><span class="FileTable__RowInputSize"></span></td>
+			<td class="FileTable__Cell -num"><span class="FileTable__RowOutputSize"></span></td>
+			<td class="FileTable__Cell -num"><span class="FileTable__RowRatio"></span></td>
+			<td class="FileTable__Cell -colors"><span class="FileTable__RowColors"></span></td>
+			<td class="FileTable__Cell -status"><span class="Status"></span></td>
+			<td class="FileTable__Cell -actions">
+				<button class="Button -small FileTable__RowPreview" type="button" data-i18n="row.preview">Preview</button>
+				<button class="Button -icon FileTable__RowDownload" type="button" title="Download" data-i18n-title="row.download" hidden>↓</button>
+				<button class="Button -icon FileTable__RowRemove" type="button" title="Remove from List" data-i18n-title="row.remove">×</button>
+			</td>
+		</tr>
+	</template>
+
+	<input id="file-input" type="file" multiple accept="image/*,.jxl,.heic,.heif,.pbm,.pgm,.ppm,.pnm,.pam,.pfm,.pgx" hidden>
 	<script type="module" src="src/main.js"></script>
 </body>
 </html>

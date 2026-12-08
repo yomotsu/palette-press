@@ -1,89 +1,84 @@
+import { zipSync } from 'fflate';
 import { t, translateDocument } from './i18n.mjs';
 import { clampColors } from './lib/colors.mjs';
-import { QUANTIZERS, DITHERS } from './lib/options.mjs';
+import { DITHERS, QUANTIZERS } from './lib/options.mjs';
+import { extensionOf, filesFromDataTransfer, hasThumbnail, isSupported, outputName, uniquePaths } from './files.mjs';
+import { CancelledError, createPool, createWorkerClient } from './pool.mjs';
 
-const FORMAT_NAMES = { jxl: 'JPEG XL', png: 'PNG-8' };
+const STATUS_LABELS = {
+	waiting: 'status.waiting',
+	running: 'status.running',
+	done: 'status.done',
+	error: 'status.error',
+	cancelled: 'status.cancelled',
+};
+const FINISHED = [ 'done', 'error', 'cancelled' ];
 const MIME_TYPES = { jxl: 'image/jxl', png: 'image/png' };
+const DEFAULT_SETTINGS = { colors: 64, quantizer: 'wuquant', dither: 'none', format: 'jxl' };
 const SETTINGS_KEY = 'palette-press:settings';
+const PREVIEW_MAX_ZOOM = 3;
+const PREVIEW_ZOOM_STEP = 10; // percentage points for the + / − buttons and keys
+// Each worker holds a decoded image and its own cjxl memory, so keep the pool small.
+const CONCURRENCY = Math.max( 1, Math.min( 4, ( navigator.hardwareConcurrency || 2 ) - 1 ) );
 
-const $ = ( id ) => document.getElementById( id );
+const $ = ( selector ) => document.querySelector( selector );
 const elements = {
-	colors: $( 'colors' ),
-	colorsRange: $( 'colors-range' ),
-	quantizer: $( 'quantizer' ),
-	dither: $( 'dither' ),
-	effort: $( 'effort' ),
-	effortValue: $( 'effort-value' ),
-	effortField: $( 'effort-field' ),
-	preview: $( 'preview' ),
-	download: $( 'download' ),
-	status: $( 'status' ),
-	stats: $( 'stats' ),
-	statsSource: $( 'stats-source' ),
-	statsOutput: $( 'stats-output' ),
-	statsColors: $( 'stats-colors' ),
-	stage: $( 'stage' ),
-	dropZone: $( 'drop-zone' ),
-	viewer: $( 'viewer' ),
-	viewerScroll: $( 'viewer-scroll' ),
-	viewerLabels: $( 'viewer-labels' ),
-	fileName: $( 'file-name' ),
-	choose: $( 'choose' ),
-	frame: $( 'frame' ),
-	originalCanvas: $( 'original-canvas' ),
-	reducedCanvas: $( 'reduced-canvas' ),
-	split: $( 'split' ),
-	palette: $( 'palette' ),
-	paletteCount: $( 'palette-count' ),
-	paletteEmpty: $( 'palette-empty' ),
-	fileInput: $( 'file-input' ),
+	add: $( '#add' ),
+	clearDone: $( '#clear-done' ),
+	clearAll: $( '#clear-all' ),
+	dropZone: $( '#drop-zone' ),
+	empty: $( '#empty' ),
+	fileTable: $( '#file-table' ),
+	fileRows: $( '#file-rows' ),
+	selectAll: $( '#select-all' ),
+	summary: $( '#summary' ),
+	progressBar: $( '#progress-bar' ),
+	progressSpinner: $( '#progress-spinner' ),
+	cancel: $( '#cancel' ),
+	convert: $( '#convert' ),
+	convertLabel: $( '#convert-label' ),
+	rowTemplate: $( '#row-template' ),
+	fileInput: $( '#file-input' ),
+	colors: $( '#colors' ),
+	colorsNumber: $( '#colors-number' ),
+	quantizer: $( '#quantizer' ),
+	dither: $( '#dither' ),
+	formatHint: $( '#format-hint' ),
+	saveZip: $( '#save-zip' ),
+	resetSettings: $( '#reset-settings' ),
+	previewOverlay: $( '#preview-overlay' ),
+	previewModal: $( '#preview-modal' ),
+	previewTitle: $( '#preview-title' ),
+	previewMeta: $( '#preview-meta' ),
+	previewZoomOut: $( '#preview-zoom-out' ),
+	previewZoomValue: $( '#preview-zoom-value' ),
+	previewZoomIn: $( '#preview-zoom-in' ),
+	previewFit: $( '#preview-fit' ),
+	preview100: $( '#preview-100' ),
+	previewClose: $( '#preview-close' ),
+	previewStage: $( '#preview-stage' ),
+	previewLoading: $( '#preview-loading' ),
+	previewCompare: $( '#preview-compare' ),
+	previewReduced: $( '#preview-reduced' ),
+	previewOriginalClip: $( '#preview-original-clip' ),
+	previewOriginal: $( '#preview-original' ),
+	previewDivider: $( '#preview-divider' ),
+	previewPalette: $( '#preview-palette' ),
+	previewPaletteNote: $( '#preview-palette-note' ),
 };
 
-const state = {
-	file: null,
-	busy: false,
-	quantized: null,
-	quantizedKey: null,
-	output: null,
-	outputKey: null,
-};
+const rows = [];
+let nextItemId = 1;
+let lastSelectedItem = null;
+let settings = { ...DEFAULT_SETTINGS };
+let convertRunning = false;
+let cancelRequested = false;
+let spinnerTimer = null;
+let spinnerProgress = - 1;
 
-// Worker RPC ----------------------------------------------------------------
-
-const worker = new Worker( new URL( './worker.js', import.meta.url ), { type: 'module' } );
-const pending = new Map();
-let requestId = 0;
-
-worker.onmessage = ( event ) => {
-
-	const { id, result, error, progress } = event.data;
-	const request = pending.get( id );
-	if ( ! request ) return;
-
-	if ( progress !== undefined ) {
-
-		request.onProgress( progress );
-		return;
-
-	}
-
-	pending.delete( id );
-	if ( error !== undefined ) request.reject( new Error( error ) );
-	else request.resolve( result );
-
-};
-
-function call( type, payload, { transfer = [], onProgress = () => {} } = {} ) {
-
-	const id = ++ requestId;
-	return new Promise( ( resolve, reject ) => {
-
-		pending.set( id, { resolve, reject, onProgress } );
-		worker.postMessage( { id, type, payload }, transfer );
-
-	} );
-
-}
+const createWorker = () => new Worker( new URL( './worker.js', import.meta.url ), { type: 'module' } );
+const pool = createPool( CONCURRENCY, createWorker );
+let previewClient = null;
 
 // Settings ------------------------------------------------------------------
 
@@ -100,15 +95,29 @@ function fillSelect( select, values, prefix ) {
 
 }
 
-function readSettings() {
+function normalizeSettings( value ) {
 
+	const source = value && typeof value === 'object' ? value : {};
 	return {
-		colors: clampColors( elements.colors.value ),
-		quantizer: elements.quantizer.value,
-		dither: elements.dither.value,
-		format: document.querySelector( 'input[name="format"]:checked' ).value,
-		effort: Number( elements.effort.value ),
+		colors: source.colors === undefined ? DEFAULT_SETTINGS.colors : clampColors( source.colors ),
+		quantizer: QUANTIZERS.includes( source.quantizer ) ? source.quantizer : DEFAULT_SETTINGS.quantizer,
+		dither: DITHERS.includes( source.dither ) ? source.dither : DEFAULT_SETTINGS.dither,
+		format: source.format === 'png' ? 'png' : 'jxl',
 	};
+
+}
+
+function loadSettings() {
+
+	try {
+
+		return normalizeSettings( JSON.parse( localStorage.getItem( SETTINGS_KEY ) ) );
+
+	} catch ( error ) {
+
+		return { ...DEFAULT_SETTINGS };
+
+	}
 
 }
 
@@ -116,57 +125,475 @@ function saveSettings() {
 
 	try {
 
-		localStorage.setItem( SETTINGS_KEY, JSON.stringify( readSettings() ) );
+		localStorage.setItem( SETTINGS_KEY, JSON.stringify( settings ) );
 
 	} catch ( error ) {
 
-		// Storage can be unavailable (private mode); settings then reset on reload.
+		// Without storage (private mode) the settings reset on reload.
 
 	}
 
 }
 
-function restoreSettings() {
+function renderSettings() {
 
-	let saved = null;
-	try {
+	elements.colors.value = settings.colors;
+	elements.colorsNumber.value = settings.colors;
+	elements.quantizer.value = settings.quantizer;
+	elements.dither.value = settings.dither;
+	document.querySelector( `input[name="format"][value="${ settings.format }"]` ).checked = true;
+	elements.formatHint.textContent = t( settings.format === 'jxl' ? 'settings.jxlHint' : 'settings.pngHint' );
 
-		saved = JSON.parse( localStorage.getItem( SETTINGS_KEY ) );
+}
 
-	} catch ( error ) {
+function reductionOptions() {
 
+	return { colors: settings.colors, quantizer: settings.quantizer, dither: settings.dither };
+
+}
+
+function updateSettings( changes ) {
+
+	const reductionBefore = JSON.stringify( reductionOptions() );
+	settings = normalizeSettings( { ...settings, ...changes } );
+	saveSettings();
+	renderSettings();
+	if ( JSON.stringify( reductionOptions() ) !== reductionBefore ) schedulePreview();
+
+}
+
+// File list -----------------------------------------------------------------
+
+function formatSize( size ) {
+
+	if ( size < 1024 ) return `${ size } B`;
+	if ( size < 1024 * 1024 ) return `${ ( size / 1024 ).toFixed( 1 ) } KB`;
+	return `${ ( size / 1024 / 1024 ).toFixed( 2 ) } MB`;
+
+}
+
+function refreshEmptyState() {
+
+	const empty = rows.length === 0;
+	elements.empty.hidden = ! empty;
+	elements.fileTable.hidden = empty;
+	updateSelectionUI();
+
+}
+
+function setItemChecked( item, checked ) {
+
+	item.checked = checked;
+	item.dom.select.checked = checked;
+	item.dom.row.classList.toggle( '-checked', checked );
+
+}
+
+function updateSelectionUI() {
+
+	const checkedCount = rows.filter( ( item ) => item.checked ).length;
+	elements.selectAll.checked = rows.length > 0 && checkedCount === rows.length;
+	elements.selectAll.indeterminate = checkedCount > 0 && checkedCount < rows.length;
+	elements.selectAll.disabled = rows.length === 0;
+	elements.convertLabel.textContent = checkedCount > 0 ? t( 'convert.count', { count: checkedCount } ) : t( 'convert.button' );
+	elements.convert.disabled = ! elements.previewModal.hidden || checkedCount === 0 || convertRunning;
+
+}
+
+function setAllChecked( checked ) {
+
+	for ( const item of rows ) setItemChecked( item, checked );
+	updateSelectionUI();
+
+}
+
+function toggleRowChecked( item, event ) {
+
+	const targetIndex = rows.indexOf( item );
+	const anchorIndex = rows.indexOf( lastSelectedItem );
+	const checked = ! item.checked;
+
+	if ( event.shiftKey && anchorIndex >= 0 && targetIndex >= 0 ) {
+
+		const start = Math.min( anchorIndex, targetIndex );
+		const end = Math.max( anchorIndex, targetIndex );
+		for ( let i = start; i <= end; i ++ ) setItemChecked( rows[ i ], checked );
+
+	} else {
+
+		setItemChecked( item, checked );
+
+	}
+
+	lastSelectedItem = item;
+	updateSelectionUI();
+
+}
+
+function updateSummary() {
+
+	const finished = rows.filter( ( item ) => FINISHED.includes( item.status ) );
+	const done = rows.filter( ( item ) => item.status === 'done' );
+	const inputSize = done.reduce( ( total, item ) => total + item.file.size, 0 );
+	const outputSize = done.reduce( ( total, item ) => total + item.output.bytes.length, 0 );
+	const ratio = inputSize > 0 ? ` (${ Math.round( outputSize / inputSize * 100 ) }%)` : '';
+
+	elements.summary.textContent = rows.length === 0 ? '' : t( 'summary.progress', {
+		done: finished.length,
+		total: rows.length,
+		inputSize: formatSize( inputSize ),
+		outputSize: formatSize( outputSize ),
+		ratio,
+	} );
+	elements.progressBar.style.width = `${ rows.length ? finished.length / rows.length * 100 : 0 }%`;
+	updateProgressSpinner( finished.length );
+	updateSaveZipButton();
+
+}
+
+// The bar only moves when a file finishes, so show a spinner while it sits still for a while.
+const SPINNER_IDLE_MS = 2000;
+
+function updateProgressSpinner( finishedCount ) {
+
+	if ( ! convertRunning ) {
+
+		clearTimeout( spinnerTimer );
+		spinnerTimer = null;
+		spinnerProgress = - 1;
+		elements.progressSpinner.hidden = true;
 		return;
 
 	}
 
-	if ( ! saved ) return;
-	if ( saved.colors ) elements.colors.value = elements.colorsRange.value = clampColors( saved.colors );
-	if ( QUANTIZERS.includes( saved.quantizer ) ) elements.quantizer.value = saved.quantizer;
-	if ( DITHERS.includes( saved.dither ) ) elements.dither.value = saved.dither;
-	if ( saved.format in FORMAT_NAMES ) document.querySelector( `input[name="format"][value="${ saved.format }"]` ).checked = true;
-	if ( saved.effort >= 1 && saved.effort <= 10 ) elements.effort.value = saved.effort;
+	if ( finishedCount === spinnerProgress ) return;
+	spinnerProgress = finishedCount;
+	clearTimeout( spinnerTimer );
+	elements.progressSpinner.hidden = finishedCount > 0;
+	spinnerTimer = setTimeout( () => {
+
+		if ( convertRunning ) elements.progressSpinner.hidden = false;
+
+	}, SPINNER_IDLE_MS );
 
 }
 
-function quantizeKey( settings ) {
+function updateSaveZipButton() {
 
-	return [ settings.colors, settings.quantizer, settings.dither ].join( '|' );
-
-}
-
-function outputKey( settings ) {
-
-	return settings.format === 'jxl' ? `jxl|${ settings.effort }` : 'png';
+	elements.saveZip.disabled = ! elements.previewModal.hidden || ! rows.some( ( item ) => item.status === 'done' );
 
 }
 
-// UI ------------------------------------------------------------------------
+function updatePreviewActionStates() {
 
-function formatBytes( bytes ) {
+	const previewOpen = ! elements.previewModal.hidden;
+	elements.previewOverlay.hidden = ! previewOpen;
+	elements.add.disabled = previewOpen;
+	elements.clearDone.disabled = previewOpen;
+	elements.clearAll.disabled = previewOpen;
+	updateSelectionUI();
+	updateSaveZipButton();
 
-	if ( bytes < 1024 ) return `${ bytes } B`;
-	if ( bytes < 1024 * 1024 ) return `${ ( bytes / 1024 ).toFixed( 1 ) } KB`;
-	return `${ ( bytes / 1024 / 1024 ).toFixed( 2 ) } MB`;
+}
+
+function renderRow( item ) {
+
+	const { row, select, name, dir, inputSize, outputSize, ratio, colors, status, download, remove } = item.dom;
+	select.checked = item.checked;
+	row.classList.toggle( '-checked', item.checked );
+	name.textContent = item.file.name;
+	dir.textContent = item.directory;
+	dir.title = item.directory;
+	inputSize.textContent = formatSize( item.file.size );
+	outputSize.textContent = item.output ? formatSize( item.output.bytes.length ) : '—';
+	const percent = item.output && item.file.size > 0 ? item.output.bytes.length / item.file.size * 100 : null;
+	ratio.textContent = percent === null ? '—' : `${ percent.toFixed( 1 ) }%`;
+	ratio.classList.toggle( '-smaller', percent !== null && percent < 100 );
+	ratio.classList.toggle( '-larger', percent !== null && percent > 100 );
+	colors.textContent = item.output ? String( item.output.colors ) : '—';
+	status.textContent = t( STATUS_LABELS[ item.status ] );
+	status.className = `Status -${ item.status }`;
+	status.title = item.status === 'error' ? item.message : '';
+	download.hidden = item.status !== 'done';
+	remove.disabled = item.status === 'running';
+
+}
+
+function loadThumbnail( item ) {
+
+	item.dom.thumbnailPlaceholder.textContent = extensionOf( item.file.name ).slice( 1 ).toUpperCase();
+	if ( ! hasThumbnail( item.file.name ) ) return;
+
+	item.thumbnailUrl = URL.createObjectURL( item.file );
+	item.dom.thumbnailImage.addEventListener( 'load', () => {
+
+		item.dom.thumbnailImage.hidden = false;
+		item.dom.thumbnailPlaceholder.hidden = true;
+
+	}, { once: true } );
+	item.dom.thumbnailImage.src = item.thumbnailUrl;
+
+}
+
+function addItem( file, directory ) {
+
+	const fragment = elements.rowTemplate.content.cloneNode( true );
+	translateDocument( fragment );
+	const row = fragment.querySelector( 'tr' );
+	const item = {
+		id: nextItemId ++,
+		file,
+		directory,
+		status: 'waiting',
+		checked: true,
+		output: null,
+		message: '',
+		thumbnailUrl: null,
+		dom: {
+			row,
+			select: row.querySelector( '.FileTable__RowSelect' ),
+			thumbnailPlaceholder: row.querySelector( '.FileCell__Placeholder' ),
+			thumbnailImage: row.querySelector( '.FileCell__Image' ),
+			name: row.querySelector( '.FileCell__Name' ),
+			dir: row.querySelector( '.FileCell__Dir' ),
+			inputSize: row.querySelector( '.FileTable__RowInputSize' ),
+			outputSize: row.querySelector( '.FileTable__RowOutputSize' ),
+			ratio: row.querySelector( '.FileTable__RowRatio' ),
+			colors: row.querySelector( '.FileTable__RowColors' ),
+			status: row.querySelector( '.Status' ),
+			preview: row.querySelector( '.FileTable__RowPreview' ),
+			download: row.querySelector( '.FileTable__RowDownload' ),
+			remove: row.querySelector( '.FileTable__RowRemove' ),
+		},
+	};
+
+	item.dom.preview.addEventListener( 'click', () => openPreview( item ) );
+	item.dom.download.addEventListener( 'click', () => downloadItem( item ) );
+	item.dom.remove.addEventListener( 'click', () => removeItem( item ) );
+	item.dom.select.addEventListener( 'change', () => {
+
+		setItemChecked( item, item.dom.select.checked );
+		lastSelectedItem = item;
+		updateSelectionUI();
+
+	} );
+	row.addEventListener( 'click', ( event ) => {
+
+		if ( event.target.closest( 'button, input' ) ) return;
+		toggleRowChecked( item, event );
+
+	} );
+
+	rows.push( item );
+	elements.fileRows.append( fragment );
+	renderRow( item );
+	loadThumbnail( item );
+
+}
+
+function addFiles( entries ) {
+
+	const supported = entries.filter( ( { file } ) => isSupported( file.name ) );
+	if ( supported.length === 0 ) return;
+	for ( const { file, directory } of supported ) addItem( file, directory );
+	refreshEmptyState();
+	updateSummary();
+
+}
+
+function removeItem( item ) {
+
+	if ( item.status === 'running' ) return;
+	const index = rows.indexOf( item );
+	if ( index < 0 ) return;
+	rows.splice( index, 1 );
+	if ( item.thumbnailUrl ) URL.revokeObjectURL( item.thumbnailUrl );
+	if ( lastSelectedItem === item ) lastSelectedItem = null;
+	item.dom.row.remove();
+	refreshEmptyState();
+	updateSummary();
+
+}
+
+function clearRows( predicate ) {
+
+	for ( const item of [ ...rows ] ) {
+
+		if ( item.status !== 'running' && predicate( item ) ) removeItem( item );
+
+	}
+
+}
+
+function removeSelectedItems() {
+
+	clearRows( ( item ) => item.checked );
+
+}
+
+// Output --------------------------------------------------------------------
+
+function triggerDownload( blob, name ) {
+
+	const url = URL.createObjectURL( blob );
+	const anchor = document.createElement( 'a' );
+	anchor.href = url;
+	anchor.download = name;
+	document.body.append( anchor );
+	anchor.click();
+	anchor.remove();
+	setTimeout( () => URL.revokeObjectURL( url ), 1000 );
+
+}
+
+function downloadItem( item ) {
+
+	if ( ! item.output ) return;
+	const { bytes, format } = item.output;
+	triggerDownload( new Blob( [ bytes ], { type: MIME_TYPES[ format ] } ), outputName( item.file.name, format ) );
+
+}
+
+function zipBaseName() {
+
+	const date = new Date();
+	const pad = ( value ) => String( value ).padStart( 2, '0' );
+	return `palette-press-${ date.getFullYear() }${ pad( date.getMonth() + 1 ) }${ pad( date.getDate() ) }-${ pad( date.getHours() ) }${ pad( date.getMinutes() ) }${ pad( date.getSeconds() ) }`;
+
+}
+
+function saveZip() {
+
+	const done = rows.filter( ( item ) => item.status === 'done' );
+	if ( done.length === 0 ) return;
+	const baseName = zipBaseName();
+	const paths = uniquePaths( done.map( ( item ) => {
+
+		const name = outputName( item.file.name, item.output.format );
+		return item.directory ? `${ item.directory }/${ name }` : name;
+
+	} ) );
+	const entries = {};
+	done.forEach( ( item, i ) => {
+
+		// Both formats are already compressed; storing skips a pointless deflate pass.
+		entries[ `${ baseName }/${ paths[ i ] }` ] = [ item.output.bytes, { level: 0 } ];
+
+	} );
+	triggerDownload( new Blob( [ zipSync( entries ) ], { type: 'application/zip' } ), `${ baseName }.zip` );
+
+}
+
+// Export --------------------------------------------------------------------
+
+async function convertItems() {
+
+	if ( convertRunning ) return;
+	const queue = rows.filter( ( item ) => item.checked );
+	if ( queue.length === 0 ) return;
+
+	const options = reductionOptions();
+	const format = settings.format;
+	convertRunning = true;
+	cancelRequested = false;
+	elements.convert.hidden = true;
+	elements.cancel.hidden = false;
+	refreshEmptyState();
+
+	for ( const item of queue ) {
+
+		item.status = 'waiting';
+		item.output = null;
+		item.message = '';
+		renderRow( item );
+
+	}
+
+	updateSummary();
+
+	// Every file gets its own palette: the worker quantizes each image separately with the same color count.
+	const jobs = queue.map( async ( item ) => {
+
+		try {
+
+			const result = await pool.run( 'convert', { name: item.file.name, file: item.file, options, format }, {
+				onStart: () => {
+
+					item.status = 'running';
+					renderRow( item );
+
+				},
+			} );
+			item.status = 'done';
+			item.output = { bytes: result.bytes, colors: result.colors, format };
+
+		} catch ( error ) {
+
+			item.status = error instanceof CancelledError || cancelRequested ? 'cancelled' : 'error';
+			item.message = error.message;
+
+		} finally {
+
+			renderRow( item );
+			updateSummary();
+
+		}
+
+	} );
+
+	try {
+
+		await Promise.all( jobs );
+
+	} finally {
+
+		convertRunning = false;
+		elements.cancel.hidden = true;
+		elements.convert.hidden = false;
+		refreshEmptyState();
+		updateSummary();
+
+	}
+
+}
+
+function cancelConvert() {
+
+	cancelRequested = true;
+	pool.cancel();
+
+}
+
+// Preview -------------------------------------------------------------------
+
+let previewItem = null;
+let previewGeneration = 0;
+let previewTimer = null;
+let imageWidth = 0;
+let imageHeight = 0;
+let comparisonPercent = 50;
+let comparisonX = 0;
+let comparisonY = 0;
+let comparisonScale = 1;
+let comparisonStageWidth = 0;
+let comparisonStageHeight = 0;
+let fitMode = true;
+let zoom = 1;
+let dividerPointer = null;
+let panPointer = null;
+
+function getPreviewClient() {
+
+	if ( previewClient === null ) previewClient = createWorkerClient( createWorker() );
+	return previewClient;
+
+}
+
+function setPreviewMessage( message, kind = '' ) {
+
+	elements.previewLoading.hidden = message === '';
+	elements.previewLoading.textContent = message;
+	elements.previewLoading.classList.toggle( '-error', kind === 'error' );
 
 }
 
@@ -176,27 +603,44 @@ function toHex( [ r, g, b ] ) {
 
 }
 
-function setStatus( message, kind = '' ) {
+async function copyColor( hex ) {
 
-	elements.status.textContent = message;
-	elements.status.dataset.kind = kind;
+	try {
 
-}
+		await navigator.clipboard.writeText( hex );
+		elements.previewPaletteNote.textContent = t( 'preview.copied', { hex } );
 
-function updateControls() {
+	} catch ( error ) {
 
-	const settings = readSettings();
-	elements.effortValue.textContent = settings.effort;
-	elements.effortField.hidden = settings.format !== 'jxl';
-	elements.preview.disabled = state.file === null || state.busy;
+		elements.previewPaletteNote.textContent = hex;
 
-	const fresh = state.quantized !== null && state.quantizedKey === quantizeKey( settings );
-	const ready = fresh && state.output !== null && state.outputKey === outputKey( settings );
-	elements.download.disabled = ! ready || state.busy;
+	}
 
 }
 
-function drawImage( canvas, { width, height, data } ) {
+function renderPalette( palette, counts ) {
+
+	const total = counts.reduce( ( sum, count ) => sum + count, 0 );
+	elements.previewPalette.replaceChildren( ...palette.map( ( color, index ) => {
+
+		const hex = toHex( color );
+		const item = document.createElement( 'li' );
+		const swatch = document.createElement( 'button' );
+		swatch.type = 'button';
+		swatch.className = 'Palette__Swatch';
+		swatch.style.setProperty( '--color', `rgba( ${ color[ 0 ] }, ${ color[ 1 ] }, ${ color[ 2 ] }, ${ color[ 3 ] / 255 } )` );
+		const alpha = color[ 3 ] < 255 ? ` α${ color[ 3 ] }` : '';
+		swatch.title = `${ hex }${ alpha } — ${ ( counts[ index ] / total * 100 ).toFixed( 2 ) }%`;
+		swatch.setAttribute( 'aria-label', swatch.title );
+		swatch.addEventListener( 'click', () => copyColor( hex ) );
+		item.append( swatch );
+		return item;
+
+	} ) );
+
+}
+
+function drawCanvas( canvas, width, height, data ) {
 
 	canvas.width = width;
 	canvas.height = height;
@@ -204,334 +648,484 @@ function drawImage( canvas, { width, height, data } ) {
 
 }
 
-// Zoom levels count image pixels per device pixel; "fit" shrinks large images and never enlarges small ones.
-function applyZoom() {
+async function refreshPreview() {
 
-	const zoom = document.querySelector( 'input[name="zoom"]:checked' ).value;
-	const { width, height } = elements.originalCanvas;
-	let scale = Number( zoom ) / devicePixelRatio;
+	const item = previewItem;
+	if ( ! item ) return;
+	const generation = ++ previewGeneration;
+	const options = reductionOptions();
+	setPreviewMessage( t( 'preview.loading', { progress: 0 } ) );
 
-	if ( zoom === 'fit' ) {
+	try {
 
-		const available = elements.viewerScroll.getBoundingClientRect();
-		scale = Math.min( 1, available.width / width, available.height / height );
+		const result = await getPreviewClient().call( 'preview', { key: item.id, name: item.file.name, file: item.file, options }, {
+			onProgress: ( progress ) => {
+
+				if ( generation === previewGeneration ) setPreviewMessage( t( 'preview.loading', { progress: Math.round( progress ) } ) );
+
+			},
+		} );
+		if ( generation !== previewGeneration ) return;
+
+		const firstImage = imageWidth === 0;
+		imageWidth = result.width;
+		imageHeight = result.height;
+		drawCanvas( elements.previewOriginal, result.width, result.height, result.original );
+		drawCanvas( elements.previewReduced, result.width, result.height, result.reduced );
+		renderPalette( result.palette, result.counts );
+		elements.previewMeta.textContent = t( 'preview.meta', { width: result.width, height: result.height, colors: result.palette.length } );
+		elements.previewPaletteNote.textContent = result.exact ? t( 'preview.exact' ) : '';
+		elements.previewCompare.hidden = false;
+		elements.previewDivider.hidden = false;
+		setPreviewMessage( '' );
+		if ( firstImage ) fitMode = true;
+		updateCompareLayout();
+
+	} catch ( error ) {
+
+		if ( generation !== previewGeneration || error instanceof CancelledError ) return;
+		setPreviewMessage( t( 'error.preview', { error: error.message } ), 'error' );
 
 	}
 
-	elements.frame.classList.toggle( '-pixelated', scale * devicePixelRatio > 1 );
-	elements.frame.style.width = `${ width * scale }px`;
+}
+
+// Settings changes while the preview is open re-run it; the worker keeps the decoded image.
+function schedulePreview() {
+
+	if ( ! previewItem ) return;
+	clearTimeout( previewTimer );
+	previewTimer = setTimeout( refreshPreview, 300 );
 
 }
 
-function setSplit( ratio ) {
+function openPreview( item ) {
 
-	const percent = Math.min( 100, Math.max( 0, ratio * 100 ) );
-	elements.frame.style.setProperty( '--split', `${ percent }%` );
+	closePreview();
+	previewItem = item;
+	comparisonPercent = 50;
+	imageWidth = 0;
+	imageHeight = 0;
+	comparisonX = 0;
+	comparisonY = 0;
+	comparisonScale = 1;
+	fitMode = true;
+	zoom = 1;
+	elements.previewTitle.textContent = item.file.name;
+	elements.previewMeta.textContent = '';
+	elements.previewPaletteNote.textContent = '';
+	elements.previewPalette.replaceChildren();
+	elements.previewZoomValue.textContent = '100%';
+	elements.previewCompare.hidden = true;
+	elements.previewDivider.hidden = true;
+	elements.previewModal.hidden = false;
+	updatePreviewActionStates();
+	updateComparePosition();
+	refreshPreview();
 
 }
 
-function renderPalette( palette, counts ) {
+function closePreview() {
 
-	const total = counts.reduce( ( sum, count ) => sum + count, 0 );
-	const items = palette.map( ( color, index ) => {
+	if ( ! previewItem ) return;
+	previewGeneration ++;
+	clearTimeout( previewTimer );
+	previewTimer = null;
+	previewItem = null;
+	dividerPointer = null;
+	panPointer = null;
+	elements.previewStage.classList.remove( '-panning' );
+	elements.previewModal.hidden = true;
+	// The worker caches the decoded image; restarting it frees that memory and stops a running preview.
+	if ( previewClient ) previewClient.terminate();
+	previewClient = null;
+	for ( const canvas of [ elements.previewOriginal, elements.previewReduced ] ) {
 
-		const hex = toHex( color );
-		const item = document.createElement( 'li' );
-		const swatch = document.createElement( 'button' );
-		swatch.type = 'button';
-		swatch.className = 'Palette__Swatch';
-		swatch.style.setProperty( '--color', `rgb(${ color[ 0 ] } ${ color[ 1 ] } ${ color[ 2 ] } / ${ color[ 3 ] / 255 })` );
-		const share = ( counts[ index ] / total * 100 ).toFixed( 2 );
-		const alpha = color[ 3 ] < 255 ? ` α${ color[ 3 ] }` : '';
-		swatch.title = `${ hex }${ alpha } — ${ share }%`;
-		swatch.setAttribute( 'aria-label', swatch.title );
-		swatch.addEventListener( 'click', () => copyColor( hex ) );
-		item.append( swatch );
-		return item;
+		canvas.width = 0;
+		canvas.height = 0;
+
+	}
+
+	updatePreviewActionStates();
+
+}
+
+function previewFitScale( stageWidth, stageHeight, width, height ) {
+
+	return Math.min( stageWidth / width, stageHeight / height );
+
+}
+
+function clampPreviewZoom( value, stageWidth, stageHeight ) {
+
+	const minimum = Math.min( 0.1, previewFitScale( stageWidth, stageHeight, imageWidth, imageHeight ) );
+	return Math.max( minimum, Math.min( PREVIEW_MAX_ZOOM, value ) );
+
+}
+
+function currentPreviewZoom( stageWidth, stageHeight ) {
+
+	return fitMode ? Math.min( PREVIEW_MAX_ZOOM, previewFitScale( stageWidth, stageHeight, imageWidth, imageHeight ) ) : zoom;
+
+}
+
+function formatPreviewZoom( scale ) {
+
+	const percent = scale * 100;
+	return `${ Number( percent.toFixed( percent < 10 ? 1 : 0 ) ) }%`;
+
+}
+
+function updateComparePosition() {
+
+	const percent = Math.max( 0, Math.min( 100, comparisonPercent ) );
+	const dividerX = elements.previewStage.clientWidth * percent / 100;
+	const clipWidth = Math.min( imageWidth * comparisonScale, Math.max( 0, dividerX - comparisonX ) );
+	elements.previewOriginalClip.style.width = `${ clipWidth }px`;
+	elements.previewDivider.style.left = `calc(${ percent }% - 1px)`;
+	elements.previewDivider.setAttribute( 'aria-valuenow', String( Math.round( percent ) ) );
+
+}
+
+function updateCompareLayout() {
+
+	if ( ! imageWidth || ! imageHeight || elements.previewModal.hidden ) return;
+
+	const stageWidth = elements.previewStage.clientWidth;
+	const stageHeight = elements.previewStage.clientHeight;
+	comparisonScale = currentPreviewZoom( stageWidth, stageHeight );
+	const width = imageWidth * comparisonScale;
+	const height = imageHeight * comparisonScale;
+
+	if ( fitMode ) {
+
+		comparisonX = ( stageWidth - width ) / 2;
+		comparisonY = ( stageHeight - height ) / 2;
+
+	} else {
+
+		comparisonX = width <= stageWidth ? ( stageWidth - width ) / 2 : Math.min( 0, Math.max( stageWidth - width, comparisonX ) );
+		comparisonY = height <= stageHeight ? ( stageHeight - height ) / 2 : Math.min( 0, Math.max( stageHeight - height, comparisonY ) );
+
+	}
+
+	elements.previewCompare.style.width = `${ width }px`;
+	elements.previewCompare.style.height = `${ height }px`;
+	elements.previewCompare.style.left = `${ comparisonX }px`;
+	elements.previewCompare.style.top = `${ comparisonY }px`;
+	for ( const canvas of [ elements.previewOriginal, elements.previewReduced ] ) {
+
+		canvas.style.width = `${ width }px`;
+		canvas.style.height = `${ height }px`;
+
+	}
+
+	elements.previewCompare.classList.toggle( '-pixelated', comparisonScale >= 2 );
+	elements.previewZoomValue.textContent = formatPreviewZoom( comparisonScale );
+	comparisonStageWidth = stageWidth;
+	comparisonStageHeight = stageHeight;
+	updateComparePosition();
+
+}
+
+function updateDividerFromPointer( clientX ) {
+
+	const rect = elements.previewStage.getBoundingClientRect();
+	comparisonPercent = ( clientX - rect.left ) / rect.width * 100;
+	updateComparePosition();
+
+}
+
+function zoomPreviewTo( requestedZoom, anchorX, anchorY ) {
+
+	if ( ! imageWidth || ! imageHeight ) return;
+	const stageWidth = elements.previewStage.clientWidth;
+	const stageHeight = elements.previewStage.clientHeight;
+	const oldScale = currentPreviewZoom( stageWidth, stageHeight );
+	const nextScale = clampPreviewZoom( requestedZoom, stageWidth, stageHeight );
+	fitMode = false;
+	zoom = nextScale;
+	comparisonX = anchorX - ( anchorX - comparisonX ) / oldScale * nextScale;
+	comparisonY = anchorY - ( anchorY - comparisonY ) / oldScale * nextScale;
+	updateCompareLayout();
+
+}
+
+function zoomPreviewBy( factor, anchorX = elements.previewStage.clientWidth / 2, anchorY = elements.previewStage.clientHeight / 2 ) {
+
+	if ( ! imageWidth || ! imageHeight ) return;
+	zoomPreviewTo( currentPreviewZoom( elements.previewStage.clientWidth, elements.previewStage.clientHeight ) * factor, anchorX, anchorY );
+
+}
+
+// Steps by PREVIEW_ZOOM_STEP %, snapping an off-grid zoom such as 18% to the next multiple (20% up, 10% down).
+function stepPreviewZoom( direction ) {
+
+	if ( ! imageWidth || ! imageHeight ) return;
+	const stageWidth = elements.previewStage.clientWidth;
+	const stageHeight = elements.previewStage.clientHeight;
+	const steps = currentPreviewZoom( stageWidth, stageHeight ) * 100 / PREVIEW_ZOOM_STEP;
+	const target = direction > 0 ? Math.floor( steps + 1e-6 ) + 1 : Math.ceil( steps - 1e-6 ) - 1;
+	zoomPreviewTo( target * PREVIEW_ZOOM_STEP / 100, stageWidth / 2, stageHeight / 2 );
+
+}
+
+function setPreviewFit() {
+
+	fitMode = true;
+	updateCompareLayout();
+
+}
+
+function setPreview100() {
+
+	zoomPreviewTo( 1, elements.previewStage.clientWidth / 2, elements.previewStage.clientHeight / 2 );
+
+}
+
+function handlePreviewResize() {
+
+	if ( ! imageWidth || ! imageHeight || elements.previewModal.hidden ) return;
+	if ( ! fitMode ) {
+
+		comparisonX += ( elements.previewStage.clientWidth - comparisonStageWidth ) / 2;
+		comparisonY += ( elements.previewStage.clientHeight - comparisonStageHeight ) / 2;
+
+	}
+
+	updateCompareLayout();
+
+}
+
+function isTextEntry( element ) {
+
+	return element instanceof Element && element.matches( 'input[type="number"], input[type="text"], textarea, select' );
+
+}
+
+function setupPreviewEvents() {
+
+	elements.previewClose.addEventListener( 'click', closePreview );
+	elements.previewOverlay.addEventListener( 'click', closePreview );
+	elements.previewZoomOut.addEventListener( 'click', () => stepPreviewZoom( - 1 ) );
+	elements.previewZoomIn.addEventListener( 'click', () => stepPreviewZoom( 1 ) );
+	elements.previewFit.addEventListener( 'click', setPreviewFit );
+	elements.preview100.addEventListener( 'click', setPreview100 );
+
+	elements.previewDivider.addEventListener( 'pointerdown', ( event ) => {
+
+		event.preventDefault();
+		dividerPointer = event.pointerId;
+		elements.previewDivider.setPointerCapture( event.pointerId );
+		updateDividerFromPointer( event.clientX );
+
+	} );
+	elements.previewDivider.addEventListener( 'pointermove', ( event ) => {
+
+		if ( event.pointerId === dividerPointer ) updateDividerFromPointer( event.clientX );
+
+	} );
+	const stopDivider = ( event ) => {
+
+		if ( event.pointerId === dividerPointer ) dividerPointer = null;
+
+	};
+	elements.previewDivider.addEventListener( 'pointerup', stopDivider );
+	elements.previewDivider.addEventListener( 'pointercancel', stopDivider );
+	elements.previewDivider.addEventListener( 'keydown', ( event ) => {
+
+		if ( event.key === 'ArrowLeft' ) comparisonPercent = Math.max( 0, comparisonPercent - 2 );
+		else if ( event.key === 'ArrowRight' ) comparisonPercent = Math.min( 100, comparisonPercent + 2 );
+		else return;
+
+		event.preventDefault();
+		updateComparePosition();
 
 	} );
 
-	elements.palette.replaceChildren( ...items );
-	elements.paletteCount.textContent = `${ palette.length }`;
-	elements.paletteEmpty.hidden = palette.length > 0;
+	elements.previewStage.addEventListener( 'wheel', ( event ) => {
 
-}
+		event.preventDefault();
+		const rect = elements.previewStage.getBoundingClientRect();
+		const anchorX = event.clientX - rect.left;
+		const anchorY = event.clientY - rect.top;
+		if ( event.ctrlKey ) {
 
-async function copyColor( hex ) {
+			zoomPreviewBy( Math.exp( - event.deltaY * 0.01 ), anchorX, anchorY );
 
-	try {
+		} else {
 
-		await navigator.clipboard.writeText( hex );
-		setStatus( t( 'palette.copied', { hex } ) );
-
-	} catch ( error ) {
-
-		setStatus( hex );
-
-	}
-
-}
-
-function showOutputStats() {
-
-	if ( state.output === null ) {
-
-		elements.statsOutput.textContent = '—';
-		return;
-
-	}
-
-	const ratio = state.file ? ` (${ ( state.output.bytes.length / state.file.size * 100 ).toFixed( 1 ) }%)` : '';
-	elements.statsOutput.textContent = `${ FORMAT_NAMES[ state.output.format ] } ${ formatBytes( state.output.bytes.length ) }${ ratio }`;
-
-}
-
-// Actions -------------------------------------------------------------------
-
-async function openFile( file ) {
-
-	if ( state.busy ) return;
-	state.busy = true;
-	state.file = null;
-	state.quantized = null;
-	state.output = null;
-	updateControls();
-	setStatus( t( 'status.loading' ) );
-
-	try {
-
-		const bytes = new Uint8Array( await file.arrayBuffer() );
-		const image = await call( 'load', { name: file.name, bytes }, { transfer: [ bytes.buffer ] } );
-		state.file = file;
-
-		elements.dropZone.hidden = true;
-		elements.viewer.hidden = false;
-		elements.reducedCanvas.hidden = true;
-		elements.frame.classList.remove( '-compare' );
-		elements.split.hidden = true;
-		elements.viewerLabels.hidden = true;
-		elements.fileName.textContent = file.name;
-		drawImage( elements.originalCanvas, image );
-		applyZoom();
-
-		elements.stats.hidden = false;
-		elements.statsSource.textContent = `${ image.width }×${ image.height } · ${ formatBytes( file.size ) }`;
-		elements.statsColors.textContent = '—';
-		showOutputStats();
-		renderPalette( [], [] );
-		setStatus( '' );
-
-	} catch ( error ) {
-
-		setStatus( t( 'error.load', { error: error.message } ), 'error' );
-
-	} finally {
-
-		state.busy = false;
-		updateControls();
-
-	}
-
-}
-
-async function encodeOutput( settings ) {
-
-	setStatus( t( 'status.encoding', { format: FORMAT_NAMES[ settings.format ] } ) );
-	const bytes = await call( 'encode', { format: settings.format, effort: settings.effort } );
-	state.output = { format: settings.format, bytes };
-	state.outputKey = outputKey( settings );
-	showOutputStats();
-
-}
-
-async function runPreview() {
-
-	if ( state.file === null || state.busy ) return;
-	state.busy = true;
-	updateControls();
-	const settings = readSettings();
-
-	try {
-
-		if ( state.quantized === null || state.quantizedKey !== quantizeKey( settings ) ) {
-
-			state.output = null;
-			setStatus( t( 'status.quantizing', { progress: 0 } ) );
-			const result = await call( 'quantize', { options: settings }, {
-				onProgress: ( progress ) => setStatus( t( 'status.quantizing', { progress: Math.round( progress ) } ) ),
-			} );
-			state.quantized = result;
-			state.quantizedKey = quantizeKey( settings );
-
-			drawImage( elements.reducedCanvas, result );
-			elements.reducedCanvas.hidden = false;
-			elements.frame.classList.add( '-compare' );
-			elements.split.hidden = false;
-			elements.viewerLabels.hidden = false;
-			setSplit( 0.5 );
-			renderPalette( result.palette, result.counts );
-			elements.statsColors.textContent = `${ result.palette.length }`;
+			const deltaY = event.deltaY * ( event.deltaMode === 1 ? 16 : 1 );
+			zoomPreviewBy( Math.exp( - deltaY * 0.0015 ), anchorX, anchorY );
 
 		}
 
-		if ( state.output === null || state.outputKey !== outputKey( settings ) ) await encodeOutput( settings );
-		setStatus( state.quantized.exact ? t( 'status.exact', { count: settings.colors } ) : '' );
+	}, { passive: false } );
 
-	} catch ( error ) {
+	elements.previewStage.addEventListener( 'pointerdown', ( event ) => {
 
-		setStatus( t( 'error.process', { error: error.message } ), 'error' );
+		if ( event.button !== 0 || ! imageWidth || ! imageHeight || event.target.closest( '.Preview__Divider' ) ) return;
+		panPointer = {
+			id: event.pointerId,
+			x: event.clientX,
+			y: event.clientY,
+			left: comparisonX,
+			top: comparisonY,
+			scale: currentPreviewZoom( elements.previewStage.clientWidth, elements.previewStage.clientHeight ),
+		};
+		elements.previewStage.setPointerCapture( event.pointerId );
+		elements.previewStage.classList.add( '-panning' );
 
-	} finally {
+	} );
+	elements.previewStage.addEventListener( 'pointermove', ( event ) => {
 
-		state.busy = false;
-		updateControls();
+		if ( ! panPointer || event.pointerId !== panPointer.id ) return;
+		fitMode = false;
+		zoom = panPointer.scale;
+		comparisonX = panPointer.left + event.clientX - panPointer.x;
+		comparisonY = panPointer.top + event.clientY - panPointer.y;
+		updateCompareLayout();
 
-	}
+	} );
+	const stopPan = ( event ) => {
 
-}
+		if ( panPointer && event.pointerId !== panPointer.id ) return;
+		panPointer = null;
+		elements.previewStage.classList.remove( '-panning' );
 
-function download() {
+	};
+	elements.previewStage.addEventListener( 'pointerup', stopPan );
+	elements.previewStage.addEventListener( 'pointercancel', stopPan );
+	elements.previewStage.addEventListener( 'dblclick', ( event ) => {
 
-	if ( elements.download.disabled ) return;
-	const { format, bytes } = state.output;
-	const baseName = state.file.name.replace( /\.[^.]+$/, '' );
-	const url = URL.createObjectURL( new Blob( [ bytes ], { type: MIME_TYPES[ format ] } ) );
-	const link = document.createElement( 'a' );
-	link.href = url;
-	link.download = `${ baseName }_${ state.quantized.palette.length }c.${ format === 'jxl' ? 'jxl' : 'png' }`;
-	link.click();
-	setTimeout( () => URL.revokeObjectURL( url ), 1000 );
+		if ( event.target.closest( '.Preview__Divider' ) || ! imageWidth || ! imageHeight ) return;
+		event.preventDefault();
+		if ( fitMode ) {
 
-}
+			const rect = elements.previewStage.getBoundingClientRect();
+			zoomPreviewTo( 1, event.clientX - rect.left, event.clientY - rect.top );
 
-function onSettingsChange() {
+		} else {
 
-	saveSettings();
-	updateControls();
-	const settings = readSettings();
+			setPreviewFit();
 
-	if ( state.quantized === null || state.busy ) return;
+		}
 
-	if ( state.quantizedKey !== quantizeKey( settings ) ) {
+	} );
 
-		setStatus( t( 'status.stale' ), 'stale' );
-		return;
-
-	}
-
-	// Only the output format changed: re-encode the current palette image right away.
-	if ( state.outputKey !== outputKey( settings ) ) runPreview();
+	window.addEventListener( 'resize', handlePreviewResize );
 
 }
 
 // Events --------------------------------------------------------------------
 
+function setupEvents() {
+
+	elements.colors.addEventListener( 'input', () => updateSettings( { colors: elements.colors.value } ) );
+	elements.colorsNumber.addEventListener( 'change', () => updateSettings( { colors: elements.colorsNumber.value } ) );
+	elements.quantizer.addEventListener( 'change', () => updateSettings( { quantizer: elements.quantizer.value } ) );
+	elements.dither.addEventListener( 'change', () => updateSettings( { dither: elements.dither.value } ) );
+	for ( const radio of document.querySelectorAll( 'input[name="format"]' ) ) {
+
+		radio.addEventListener( 'change', () => updateSettings( { format: radio.value } ) );
+
+	}
+
+	elements.resetSettings.addEventListener( 'click', () => updateSettings( DEFAULT_SETTINGS ) );
+	elements.selectAll.addEventListener( 'change', () => setAllChecked( elements.selectAll.checked ) );
+	elements.add.addEventListener( 'click', () => elements.fileInput.click() );
+	elements.fileInput.addEventListener( 'change', () => {
+
+		addFiles( [ ...elements.fileInput.files ].map( ( file ) => ( { file, directory: '' } ) ) );
+		elements.fileInput.value = '';
+
+	} );
+	elements.clearDone.addEventListener( 'click', () => clearRows( ( item ) => FINISHED.includes( item.status ) ) );
+	elements.clearAll.addEventListener( 'click', () => clearRows( () => true ) );
+	elements.saveZip.addEventListener( 'click', saveZip );
+	elements.convert.addEventListener( 'click', convertItems );
+	elements.cancel.addEventListener( 'click', cancelConvert );
+
+	document.addEventListener( 'dragover', ( event ) => {
+
+		event.preventDefault();
+		if ( elements.previewModal.hidden ) elements.dropZone.classList.add( '-dragging' );
+
+	} );
+	document.addEventListener( 'dragleave', ( event ) => {
+
+		if ( event.relatedTarget === null ) elements.dropZone.classList.remove( '-dragging' );
+
+	} );
+	document.addEventListener( 'drop', async ( event ) => {
+
+		event.preventDefault();
+		elements.dropZone.classList.remove( '-dragging' );
+		if ( ! elements.previewModal.hidden ) return;
+		addFiles( await filesFromDataTransfer( event.dataTransfer ) );
+
+	} );
+	document.addEventListener( 'paste', ( event ) => {
+
+		if ( isTextEntry( event.target ) || ! elements.previewModal.hidden ) return;
+		addFiles( [ ...event.clipboardData.files ].map( ( file ) => ( { file, directory: '' } ) ) );
+
+	} );
+
+	document.addEventListener( 'keydown', ( event ) => {
+
+		if ( event.key === 'Escape' && ! elements.previewModal.hidden ) {
+
+			closePreview();
+			return;
+
+		}
+
+		if ( ! elements.previewModal.hidden ) {
+
+			if ( isTextEntry( event.target ) || event.altKey || event.ctrlKey || event.metaKey ) return;
+			if ( event.key === '+' || event.key === '=' ) stepPreviewZoom( 1 );
+			else if ( event.key === '-' ) stepPreviewZoom( - 1 );
+			else if ( event.key === '0' ) setPreviewFit();
+			else if ( event.key === '1' ) setPreview100();
+			else return;
+
+			event.preventDefault();
+			return;
+
+		}
+
+		if ( isTextEntry( event.target ) ) return;
+
+		// Enter does what the Export button does. Buttons, links and selects keep their own Enter.
+		if ( event.key === 'Enter' ) {
+
+			if ( event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ) return;
+			if ( event.target instanceof Element && event.target.closest( 'button, a, select' ) ) return;
+			event.preventDefault();
+			convertItems();
+			return;
+
+		}
+
+		if ( event.key !== 'Delete' && event.key !== 'Backspace' ) return;
+		if ( event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ) return;
+		if ( ! rows.some( ( item ) => item.checked ) ) return;
+		event.preventDefault();
+		removeSelectedItems();
+
+	} );
+
+	setupPreviewEvents();
+
+}
+
 fillSelect( elements.quantizer, QUANTIZERS, 'quantizer' );
 fillSelect( elements.dither, DITHERS, 'dither' );
 translateDocument();
-restoreSettings();
-updateControls();
-
-elements.colorsRange.addEventListener( 'input', () => {
-
-	elements.colors.value = elements.colorsRange.value;
-	onSettingsChange();
-
-} );
-
-elements.colors.addEventListener( 'input', () => {
-
-	elements.colorsRange.value = clampColors( elements.colors.value );
-	onSettingsChange();
-
-} );
-
-elements.colors.addEventListener( 'change', () => {
-
-	elements.colors.value = clampColors( elements.colors.value );
-
-} );
-
-for ( const control of [ elements.quantizer, elements.dither ] ) control.addEventListener( 'change', onSettingsChange );
-for ( const radio of document.querySelectorAll( 'input[name="format"]' ) ) radio.addEventListener( 'change', onSettingsChange );
-elements.effort.addEventListener( 'input', () => {
-
-	elements.effortValue.textContent = elements.effort.value;
-
-} );
-elements.effort.addEventListener( 'change', onSettingsChange );
-for ( const radio of document.querySelectorAll( 'input[name="zoom"]' ) ) radio.addEventListener( 'change', applyZoom );
-new ResizeObserver( () => {
-
-	if ( state.file !== null ) applyZoom();
-
-} ).observe( elements.viewerScroll );
-
-elements.preview.addEventListener( 'click', runPreview );
-elements.download.addEventListener( 'click', download );
-elements.dropZone.addEventListener( 'click', () => elements.fileInput.click() );
-elements.choose.addEventListener( 'click', () => elements.fileInput.click() );
-elements.fileInput.addEventListener( 'change', () => {
-
-	if ( elements.fileInput.files.length > 0 ) openFile( elements.fileInput.files[ 0 ] );
-	elements.fileInput.value = '';
-
-} );
-
-document.addEventListener( 'keydown', ( event ) => {
-
-	if ( event.key !== 'Enter' || event.isComposing ) return;
-	if ( event.target instanceof HTMLButtonElement || event.target instanceof HTMLSelectElement ) return;
-	event.preventDefault();
-	runPreview();
-
-} );
-
-document.addEventListener( 'paste', ( event ) => {
-
-	const file = [ ...event.clipboardData.files ][ 0 ];
-	if ( file ) openFile( file );
-
-} );
-
-document.addEventListener( 'dragover', ( event ) => {
-
-	event.preventDefault();
-	elements.stage.classList.add( '-dragging' );
-
-} );
-
-document.addEventListener( 'dragleave', ( event ) => {
-
-	if ( event.relatedTarget === null ) elements.stage.classList.remove( '-dragging' );
-
-} );
-
-document.addEventListener( 'drop', ( event ) => {
-
-	event.preventDefault();
-	elements.stage.classList.remove( '-dragging' );
-	const file = [ ...event.dataTransfer.files ][ 0 ];
-	if ( file ) openFile( file );
-
-} );
-
-// Drag on the image to move the original / reduced split.
-elements.frame.addEventListener( 'pointerdown', ( event ) => {
-
-	if ( elements.split.hidden || event.button !== 0 ) return;
-	event.preventDefault();
-	elements.frame.setPointerCapture( event.pointerId );
-
-	const move = ( moveEvent ) => {
-
-		const rect = elements.frame.getBoundingClientRect();
-		setSplit( ( moveEvent.clientX - rect.left ) / rect.width );
-
-	};
-
-	move( event );
-	elements.frame.addEventListener( 'pointermove', move );
-	elements.frame.addEventListener( 'pointerup', () => elements.frame.removeEventListener( 'pointermove', move ), { once: true } );
-
-} );
+settings = loadSettings();
+renderSettings();
+setupEvents();
+refreshEmptyState();
+updateSummary();
+document.documentElement.dataset.i18nReady = '';

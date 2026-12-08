@@ -11,9 +11,8 @@ import { encodePng8 } from './lib/png8.mjs';
 const cjxl = createTool( createCjxl, () => WebAssembly.compileStreaming( fetch( cjxlWasmUrl ) ) );
 const djxl = createTool( createDjxl, () => WebAssembly.compileStreaming( fetch( djxlWasmUrl ) ) );
 
-let image = null;
-let indexed = null;
-let png = null;
+// The preview worker keeps the last decoded image so changing settings does not decode again.
+let cached = { key: null, image: null };
 
 function extensionOf( name ) {
 
@@ -41,92 +40,93 @@ async function decodeWithBrowser( blob ) {
 
 }
 
-async function decode( name, bytes ) {
+async function decode( name, file ) {
 
 	const extension = extensionOf( name );
-
 	if ( extension === '.jxl' ) {
 
+		const bytes = new Uint8Array( await file.arrayBuffer() );
 		const decoded = await djxl( [ 'input.jxl', 'output.png' ], { 'input.jxl': bytes }, 'output.png' );
 		return decodeWithBrowser( new Blob( [ decoded ], { type: 'image/png' } ) );
 
 	}
 
-	if ( HEIF_EXTENSIONS.includes( extension ) ) return decodeHeif( bytes );
-	if ( NETPBM_EXTENSIONS.includes( extension ) ) return decodeNetpbm( bytes );
-	if ( PGX_EXTENSIONS.includes( extension ) ) return decodePgx( bytes );
-	return decodeWithBrowser( new Blob( [ bytes ] ) );
+	if ( HEIF_EXTENSIONS.includes( extension ) ) return decodeHeif( new Uint8Array( await file.arrayBuffer() ) );
+	if ( NETPBM_EXTENSIONS.includes( extension ) ) return decodeNetpbm( new Uint8Array( await file.arrayBuffer() ) );
+	if ( PGX_EXTENSIONS.includes( extension ) ) return decodePgx( new Uint8Array( await file.arrayBuffer() ) );
+	return decodeWithBrowser( file );
 
 }
 
-async function encode( format, effort ) {
+async function decodeCached( key, name, file ) {
 
-	if ( png === null ) png = encodePng8( { width: image.width, height: image.height, ...indexed } );
-	if ( format === 'png' ) return png.slice();
+	if ( cached.key !== key ) {
+
+		cached = { key: null, image: null };
+		cached = { key, image: await decode( name, file ) };
+
+	}
+
+	return cached.image;
+
+}
+
+function encode( image, indexed, format ) {
+
+	const png = encodePng8( { width: image.width, height: image.height, indices: indexed.indices, palette: indexed.palette } );
+	if ( format === 'png' ) return png;
 
 	// libjxl's modular mode detects the small color count and stores it as a palette transform.
-	return cjxl( [ 'input.png', 'output.jxl', '-d', '0', '-e', String( effort ) ], { 'input.png': png }, 'output.jxl' );
+	return cjxl( [ 'input.png', 'output.jxl', '-d', '0', '-e', '10' ], { 'input.png': png }, 'output.jxl' );
 
 }
 
 const handlers = {
-	async load( { name, bytes } ) {
+	async convert( { name, file, options, format } ) {
 
-		image = null;
-		indexed = null;
-		png = null;
-		image = await decode( name, bytes );
-		const data = new Uint8ClampedArray( image.data );
-		return { result: { width: image.width, height: image.height, data }, transfer: [ data.buffer ] };
+		const image = await decode( name, file );
+		const indexed = quantize( image, options );
+		const bytes = await encode( image, indexed, format );
+		return { result: { bytes, colors: indexed.palette.length }, transfer: [ bytes.buffer ] };
 
 	},
-	async quantize( { options }, id ) {
+	async preview( { key, name, file, options }, id ) {
 
-		png = null;
-		indexed = await quantize( image, options, ( progress ) => {
+		const image = await decodeCached( key, name, file );
+		const indexed = quantize( image, options, ( progress ) => {
 
 			self.postMessage( { id, progress } );
 
 		} );
-		const data = renderIndexed( indexed );
+		const original = new Uint8ClampedArray( image.data );
+		const reduced = renderIndexed( indexed );
 		const result = {
 			width: image.width,
 			height: image.height,
-			data,
+			original,
+			reduced,
 			palette: indexed.palette,
 			counts: indexed.counts,
 			exact: indexed.exact,
 		};
-		return { result, transfer: [ data.buffer ] };
-
-	},
-	async encode( { format, effort } ) {
-
-		const bytes = await encode( format, effort );
-		return { result: bytes, transfer: [ bytes.buffer ] };
+		return { result, transfer: [ original.buffer, reduced.buffer ] };
 
 	},
 };
 
-// Jobs run one at a time so a new request never sees a half-updated image.
-let queue = Promise.resolve();
-
-self.onmessage = ( event ) => {
+self.onmessage = async ( event ) => {
 
 	const { id, type, payload } = event.data;
-	queue = queue.then( async () => {
 
-		try {
+	try {
 
-			const { result, transfer } = await handlers[ type ]( payload, id );
-			self.postMessage( { id, result }, transfer );
+		const { result, transfer } = await handlers[ type ]( payload, id );
+		self.postMessage( { id, result }, transfer );
 
-		} catch ( error ) {
+	} catch ( error ) {
 
-			self.postMessage( { id, error: error && error.message ? error.message : String( error ) } );
+		self.postMessage( { id, error: error && error.message ? error.message : String( error ) } );
 
-		}
-
-	} );
+	}
 
 };
