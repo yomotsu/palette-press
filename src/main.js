@@ -897,9 +897,50 @@ function handlePreviewResize() {
 
 }
 
+const TEXT_ENTRY_SELECTOR = 'textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button])';
+
 function isTextEntry( element ) {
 
-	return element instanceof Element && element.matches( 'input[type="number"], input[type="text"], textarea, select' );
+	return element instanceof Element && element.matches( TEXT_ENTRY_SELECTOR );
+
+}
+
+// The same shortcuts as JXLPress's menu: Cmd/Ctrl + O, A, Backspace (Delete), and Shift + Backspace.
+function menuCommandFor( event ) {
+
+	if ( isTextEntry( event.target ) ) return null;
+	if ( ! event.metaKey && ! event.ctrlKey ) return null;
+	const key = event.key.toLowerCase();
+	if ( key === 'o' ) return 'add';
+	if ( key === 'a' ) return 'select-all';
+	if ( key === 'backspace' && event.shiftKey ) return 'remove-all';
+	if ( key === 'backspace' || key === 'delete' ) return 'remove-selected';
+	return null;
+
+}
+
+function handleMenuCommand( command ) {
+
+	if ( ! elements.previewModal.hidden ) return;
+
+	if ( command === 'add' ) {
+
+		elements.fileInput.click();
+
+	} else if ( command === 'select-all' ) {
+
+		// Toggle: when everything is already checked, Cmd/Ctrl + A clears the selection.
+		setAllChecked( ! ( rows.length > 0 && rows.every( ( item ) => item.checked ) ) );
+
+	} else if ( command === 'remove-selected' ) {
+
+		removeSelectedItems();
+
+	} else if ( command === 'remove-all' ) {
+
+		clearRows( () => true );
+
+	}
 
 }
 
@@ -1072,6 +1113,15 @@ function setupEvents() {
 	} );
 
 	document.addEventListener( 'keydown', ( event ) => {
+
+		const command = menuCommandFor( event );
+		if ( command ) {
+
+			event.preventDefault();
+			handleMenuCommand( command );
+			return;
+
+		}
 
 		if ( event.key === 'Escape' && ! elements.previewModal.hidden ) {
 
