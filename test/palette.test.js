@@ -6,8 +6,8 @@ import { clampColors, maxColorsFor } from '../src/lib/colors.mjs';
 test( 'clamps the color count per format', () => {
 
 	assert.deepEqual( [ 0, 2, 64.4, 300, 'x' ].map( ( value ) => clampColors( value, 'png' ) ), [ 2, 2, 64, 256, 256 ] );
-	assert.deepEqual( [ 300, 2000, 'x' ].map( ( value ) => clampColors( value, 'jxl' ) ), [ 300, 1024, 1024 ] );
-	assert.equal( maxColorsFor( 'jxl' ), 1024 );
+	assert.deepEqual( [ 300, 2000, 'x' ].map( ( value ) => clampColors( value, 'jxl' ) ), [ 300, 512, 512 ] );
+	assert.equal( maxColorsFor( 'jxl' ), 512 );
 	assert.equal( maxColorsFor( undefined ), 256 );
 
 } );
@@ -88,7 +88,7 @@ test( 'goes past 256 colors for JPEG XL with 16-bit indices', () => {
 
 	const result = quantize( gradient( 256, 256 ), { colors: 1000, format: 'jxl', dither: false } );
 	assert.ok( result.indices instanceof Uint16Array );
-	assert.ok( result.palette.length > 256 && result.palette.length <= 1000, String( result.palette.length ) );
+	assert.ok( result.palette.length > 256 && result.palette.length <= 512, String( result.palette.length ) );
 
 } );
 

@@ -1,7 +1,7 @@
 export const MIN_COLORS = 2;
 
-// PNG-8 palettes stop at 256 entries; libjxl stores up to 1024 colors as a palette.
-const MAX_COLORS = { png: 256, jxl: 1024 };
+// PNG-8 palettes stop at 256 entries. JPEG XL could store more; the app caps it at 512.
+const MAX_COLORS = { png: 256, jxl: 512 };
 
 export function maxColorsFor( format ) {
 

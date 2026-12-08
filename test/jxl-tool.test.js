@@ -55,8 +55,8 @@ test( 'keeps more than 256 palette colors lossless through PAM input', { skip: !
 	const djxl = await loadTool( 'djxl' );
 	const width = 40;
 	const height = 30;
-	const palette = Array.from( { length: 600 }, ( value, i ) => [ ( i * 7 ) % 256, ( i * 13 ) % 256, ( i * 29 ) % 256, 255 ] );
-	const indices = Uint16Array.from( { length: width * height }, ( value, i ) => ( i * 17 ) % 600 );
+	const palette = Array.from( { length: 500 }, ( value, i ) => [ ( i * 7 ) % 256, ( i * 13 ) % 256, ( i * 29 ) % 256, 255 ] );
+	const indices = Uint16Array.from( { length: width * height }, ( value, i ) => ( i * 17 ) % 500 );
 	const input = jxlInput( { width, height, indices, palette } );
 	assert.equal( input.name, 'input.pam' );
 

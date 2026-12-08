@@ -1,3 +1,4 @@
+import { maxColorsFor } from './colors.mjs';
 import { encodePng8 } from './png8.mjs';
 
 // cjxl input for an indexed image. PNG-8 is the smallest file up to 256 colors;
@@ -26,5 +27,5 @@ export function jxlInput( { width, height, indices, palette } ) {
 
 }
 
-// libjxl only tries a palette up to this many colors by default; set it explicitly.
-export const JXL_PALETTE_ARGS = [ '--modular_palette_colors=1024' ];
+// Make sure libjxl stores every count the app allows as a palette, whatever its own default.
+export const JXL_PALETTE_ARGS = [ `--modular_palette_colors=${ maxColorsFor( 'jxl' ) }` ];
