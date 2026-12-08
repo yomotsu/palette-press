@@ -57,7 +57,7 @@ const messages = {
 		'toolbar.clearDone': '完了を一覧から削除',
 		'toolbar.clearAll': 'すべて削除',
 		'empty.title': '画像かフォルダをここにドロップ',
-		'empty.subtitle': 'PNG / JPEG / GIF / WebP / AVIF / HEIC / JPEG XL / PPM などに対応しています。',
+		'empty.subtitle': 'PNG / JPEG / GIF / WebP / AVIF / HEIC / JPEG XL / PPM など。',
 		'files.selectAll': 'すべて選択',
 		'files.columnFile': 'ファイル',
 		'files.columnInputSize': '元サイズ',
