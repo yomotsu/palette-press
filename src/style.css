@@ -535,7 +535,7 @@ input[type="checkbox"], input[type="radio"] {
 }
 
 .Settings__Reset {
-	margin-top: 14px;
+	margin: 14px 0 12px;
 }
 
 .Field {
@@ -685,17 +685,9 @@ input[type="checkbox"], input[type="radio"] {
 	text-align: left;
 }
 
-.AppInfo {
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	margin-top: auto;
-	padding-top: 8px;
-	font-size: 11px;
-}
-
+/* Pushed to the bottom of the settings column, as in JXLPress. */
 .WebNotice {
-	margin-top: 12px;
+	margin-top: auto;
 	padding: 10px;
 	border: 1px solid var( --border );
 	border-radius: 6px;
