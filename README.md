@@ -7,12 +7,12 @@ https://yomotsu.github.io/palette-press/
 ## 使い方
 
 1. 画像かフォルダをドロップする（「画像を追加」から選ぶ、ペーストするのでも可）。一覧に並ぶ
-2. 右の設定で色数（2〜256）、パレット生成の方式、ディザリング、出力形式（JPEG XL / PNG-8）を選ぶ
+2. 右の設定で形式（JPEG XL / PNG-8）、色数（PNG-8 は 2〜256、JPEG XL は 2〜1024）、ディザリングの有無を選ぶ
 3. 一覧の「プレビュー」で、その画像の減色結果とパレットを確かめる。プレビューを開いたまま設定を変えると、その場で作り直す
 4. チェックを付けた画像を「書き出し」（Enter）で変換する。色数はどの画像も同じで、パレットは画像ごとに作る
 5. 行の「↓」で 1 枚ずつ、「まとめて ZIP で保存」で一括で保存する
 
-JPEG XL は可逆・最大エフォート（`-d 0 -e 10`）で保存します。大きな画像は時間がかかります。
+JPEG XL は最大 1024 色まで使え、可逆・最大エフォート（`-d 0 -e 10`）で保存します。大きな画像は時間がかかります。
 
 プレビューは JXLPress と同じ操作です。境目のハンドルをドラッグして比べ、ホイールやボタンで拡大縮小し、ドラッグで移動します。パレットの色をクリックすると、その色のカラーコードをコピーします。
 
@@ -21,10 +21,12 @@ JPEG XL は可逆・最大エフォート（`-d 0 -e 10`）で保存します。
 ## 仕組み
 
 - デコード: ブラウザが読める形式は `createImageBitmap`、JPEG XL は djxl（WASM）、HEIC / HEIF は libheif-js（WASM）、Netpbm / PFM / PGX は自前のデコーダ
-- パレット生成: [image-q](https://github.com/ibezkrovnyi/image-quantization)（Wu / NeuQuant / RGBQuant）。大きな画像は最大 約100万画素を標本にしてパレットを作る
-- 色の割り当てとディザリング: 自前の実装（`src/lib/remap.mjs`）。Floyd–Steinberg / Atkinson / Jarvis / Stucki / Burkes / Sierra / Sierra Lite をセルペンタイン走査で行う
+- 減色: pngquant にならった自前の実装（`src/lib/palette.mjs` ほか）。方式は固定
+  - 色空間: アルファを乗算し、sRGB を線形寄りにして、チャンネルごとに見えやすさの重みを付ける。黒と白の両方の背景で差を測る（`color-space.mjs`）
+  - パレット: 重み付きヒストグラムをメディアンカットで分け、k-means で詰め、色を割り当てるときに全画素でもう一度 k-means で寄せる（`mediancut.mjs`）
+  - ディザリング: オン・オフのみ。Floyd–Steinberg の強さを場所ごとに変え、帯が出やすいなめらかな部分は強く、輪郭やノイズの部分は弱くする（`remap.mjs`）
 - PNG-8: 自前のエンコーダ（`src/lib/png8.mjs`）。色数に合わせて 1 / 2 / 4 / 8 bit を選び、半透明の色だけ tRNS に書き、[fflate](https://github.com/101arrowz/fflate) のレベル 9 で圧縮する
-- JPEG XL: 減色した PNG-8 を cjxl（WASM）で可逆・最大エフォート（`-d 0 -e 10`）で圧縮する。libjxl のモジュラーモードが少ない色数を検出して、パレット変換で保存する
+- JPEG XL: 減色した画像を cjxl（WASM）で可逆・最大エフォート（`-d 0 -e 10`）で圧縮する。256 色までは PNG-8、それより多いときは PAM で cjxl に渡し、`--modular_palette_colors=1024` で libjxl にパレット変換を使わせる
 
 処理は Web Worker で行い、書き出しは最大 4 つの Worker で並列に進めます。GitHub Pages では COOP / COEP ヘッダーを送れないため、cjxl / djxl はシングルスレッド版を使います。
 

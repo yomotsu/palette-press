@@ -96,36 +96,35 @@
 			</header>
 
 			<section class="Settings__Section">
+				<h2 class="Settings__Heading" data-i18n="settings.format">Format</h2>
+
+				<div class="Segmented" role="radiogroup" aria-label="Format" data-i18n-aria-label="settings.format">
+					<label class="Segmented__Option"><input type="radio" name="format" value="jxl"> <span>JPEG XL</span></label>
+					<label class="Segmented__Option"><input type="radio" name="format" value="png"> <span>PNG-8</span></label>
+				</div>
+				<p class="Hint" id="format-hint"></p>
+			</section>
+
+			<section class="Settings__Section">
 				<h2 class="Settings__Heading" data-i18n="settings.reduction">Color Reduction</h2>
 
 				<div class="Field">
 					<div class="Field__Head">
 						<label class="Field__Label" for="colors" data-i18n="settings.colors">Colors</label>
-						<input id="colors-number" type="number" min="2" max="256" step="1" aria-label="Colors">
+						<input id="colors-number" type="number" min="2" max="1024" step="1" aria-label="Colors">
 					</div>
-					<input id="colors" type="range" min="2" max="256" step="1">
+					<input id="colors" type="range" min="2" max="1024" step="1">
 					<p class="Hint" data-i18n="settings.colorsHint">Every file uses this many colors at most, each with its own palette.</p>
 				</div>
 
-				<label class="LabeledInput"><span data-i18n="settings.quantizer">Palette</span>
-					<select id="quantizer"></select>
-				</label>
-
-				<label class="LabeledInput"><span data-i18n="settings.dither">Dithering</span>
-					<select id="dither"></select>
-				</label>
+				<label class="Check"><input id="dither" type="checkbox"> <span data-i18n="settings.dither">Dithering</span></label>
+				<p class="Hint" data-i18n="settings.ditherHint">Smooths gradients by mixing palette colors, with strength adapted to each area like pngquant.</p>
 			</section>
 
 			<section class="Settings__Section">
 				<h2 class="Settings__Heading" data-i18n="settings.output">Output</h2>
 
-				<div class="Segmented" role="radiogroup">
-					<label class="Segmented__Option"><input type="radio" name="format" value="jxl"> <span>JPEG XL</span></label>
-					<label class="Segmented__Option"><input type="radio" name="format" value="png"> <span>PNG-8</span></label>
-				</div>
-				<p class="Hint" id="format-hint"></p>
-
-				<button class="Button -primary -wide Settings__Zip" id="save-zip" type="button" disabled data-i18n="output.saveZip">Save All as ZIP</button>
+				<button class="Button -primary -wide" id="save-zip" type="button" disabled data-i18n="output.saveZip">Save All as ZIP</button>
 			</section>
 
 			<button class="Button -ghost -wide Settings__Reset" id="reset-settings" type="button" data-i18n="settings.reset">Reset Settings</button>

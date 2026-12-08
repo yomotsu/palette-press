@@ -7,6 +7,7 @@ import { decodeHeif, HEIF_EXTENSIONS } from './lib/heif.mjs';
 import { decodeNetpbm, decodePgx, NETPBM_EXTENSIONS, PGX_EXTENSIONS } from './lib/netpbm.mjs';
 import { quantize, renderIndexed } from './lib/palette.mjs';
 import { encodePng8 } from './lib/png8.mjs';
+import { JXL_PALETTE_ARGS, jxlInput } from './lib/jxl-input.mjs';
 
 const cjxl = createTool( createCjxl, () => WebAssembly.compileStreaming( fetch( cjxlWasmUrl ) ) );
 const djxl = createTool( createDjxl, () => WebAssembly.compileStreaming( fetch( djxlWasmUrl ) ) );
@@ -73,11 +74,12 @@ async function decodeCached( key, name, file ) {
 
 function encode( image, indexed, format ) {
 
-	const png = encodePng8( { width: image.width, height: image.height, indices: indexed.indices, palette: indexed.palette } );
-	if ( format === 'png' ) return png;
+	const indexedImage = { width: image.width, height: image.height, indices: indexed.indices, palette: indexed.palette };
+	if ( format === 'png' ) return encodePng8( indexedImage );
 
-	// libjxl's modular mode detects the small color count and stores it as a palette transform.
-	return cjxl( [ 'input.png', 'output.jxl', '-d', '0', '-e', '10' ], { 'input.png': png }, 'output.jxl' );
+	// libjxl's modular mode detects the limited color count and stores it as a palette transform.
+	const input = jxlInput( indexedImage );
+	return cjxl( [ input.name, 'output.jxl', '-d', '0', '-e', '10', ...JXL_PALETTE_ARGS ], { [ input.name ]: input.bytes }, 'output.jxl' );
 
 }
 
@@ -85,7 +87,7 @@ const handlers = {
 	async convert( { name, file, options, format } ) {
 
 		const image = await decode( name, file );
-		const indexed = quantize( image, options );
+		const indexed = quantize( image, { ...options, format } );
 		const bytes = await encode( image, indexed, format );
 		return { result: { bytes, colors: indexed.palette.length }, transfer: [ bytes.buffer ] };
 
