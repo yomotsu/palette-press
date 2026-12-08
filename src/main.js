@@ -1,6 +1,7 @@
 import { zipSync } from 'fflate';
 import { t, translateDocument } from './i18n.mjs';
 import { clampColors, maxColorsFor } from './lib/colors.mjs';
+import { displayOrder } from './palette-order.mjs';
 import { extensionOf, filesFromDataTransfer, hasThumbnail, isSupported, outputName, uniquePaths } from './files.mjs';
 import { CancelledError, createPool, createWorkerClient } from './pool.mjs';
 
@@ -609,8 +610,9 @@ async function copyColor( hex ) {
 function renderPalette( palette, counts ) {
 
 	const total = counts.reduce( ( sum, count ) => sum + count, 0 );
-	elements.previewPalette.replaceChildren( ...palette.map( ( color, index ) => {
+	elements.previewPalette.replaceChildren( ...displayOrder( palette ).map( ( index ) => {
 
+		const color = palette[ index ];
 		const hex = toHex( color );
 		const item = document.createElement( 'li' );
 		const swatch = document.createElement( 'button' );
