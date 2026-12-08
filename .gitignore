@@ -1,0 +1,5 @@
+node_modules/
+dist/
+vendor/cjxl/
+.build-cjxl-wasm/
+.DS_Store

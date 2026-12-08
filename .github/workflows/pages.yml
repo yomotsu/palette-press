@@ -1,0 +1,61 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency: { group: pages, cancel-in-progress: false }
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+env:
+  LIBJXL_TAG: v0.13.0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - name: Restore cjxl / djxl WASM
+        id: cjxl-wasm-cache
+        uses: actions/cache@v6
+        with:
+          path: vendor/cjxl/wasm
+          key: cjxl-wasm-${{ env.LIBJXL_TAG }}-${{ hashFiles( 'scripts/build-cjxl-wasm.sh' ) }}
+
+      - name: Build cjxl / djxl WASM
+        if: steps.cjxl-wasm-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-cjxl-wasm.sh ${{ env.LIBJXL_TAG }}
+
+      - run: npm test
+
+      - uses: actions/configure-pages@v6
+
+      - run: npm run build
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

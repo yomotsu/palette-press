@@ -1,0 +1,25 @@
+{
+	"name": "palette-press",
+	"productName": "PalettePress",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Reduce image colors and save as palette-based JPEG XL or PNG-8",
+	"author": "yomotsu",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"preview": "vite preview",
+		"test": "node --test test/*.test.js",
+		"build-cjxl-wasm": "bash scripts/build-cjxl-wasm.sh"
+	},
+	"dependencies": {
+		"fflate": "0.8.2",
+		"image-q": "4.0.0",
+		"libheif-js": "1.23.7"
+	},
+	"devDependencies": {
+		"vite": "8.3.8"
+	}
+}

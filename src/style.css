@@ -1,0 +1,493 @@
+:root {
+	--bg: #F4F4F5;
+	--panel: #FFFFFF;
+	--panel-2: #FAFAFA;
+	--border: #E2E2E5;
+	--text: #1D1D20;
+	--muted: #6C6C75;
+	--accent: #3B6CF6;
+	--accent-text: #FFFFFF;
+	--error: #D03A3A;
+	--warn: #B7791F;
+	--checker-a: #FFFFFF;
+	--checker-b: #E6E6EA;
+	color-scheme: light;
+
+	@media ( prefers-color-scheme: dark ) {
+		--bg: #1B1C1F;
+		--panel: #232428;
+		--panel-2: #2A2B30;
+		--border: #36373D;
+		--text: #E8E8EA;
+		--muted: #9A9AA3;
+		--accent: #5A86FF;
+		--error: #FF6B6B;
+		--warn: #E0A84A;
+		--checker-a: #2A2B30;
+		--checker-b: #33343A;
+		color-scheme: dark;
+	}
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html, body {
+	margin: 0;
+	min-height: 100%;
+	background: var( --bg );
+	color: var( --text );
+	font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+	font-size: 13px;
+	line-height: calc( 19.5 / 13 );
+}
+
+button, input, select {
+	font: inherit;
+	color: inherit;
+}
+
+input[type="number"], select {
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 4px 6px;
+	border: 1px solid var( --border );
+	border-radius: 5px;
+	background: var( --panel-2 );
+}
+
+input[type="number"] {
+	box-sizing: border-box;
+	width: 72px;
+	text-align: right;
+}
+
+input[type="range"] {
+	accent-color: var( --accent );
+}
+
+a {
+	color: var( --accent );
+}
+
+[hidden] {
+	display: none !important;
+}
+
+.Hint {
+	margin: 0;
+	color: var( --muted );
+	font-size: 12px;
+	font-weight: normal;
+}
+
+/* Layout */
+
+.App {
+	display: grid;
+	grid-template:
+		"header header" auto
+		"settings stage" 1fr
+		"footer footer" auto / 280px minmax( 0, 1fr );
+	min-height: 100vh;
+
+	@media ( max-width: 760px ) {
+		grid-template:
+			"header" auto
+			"stage" auto
+			"settings" auto
+			"footer" auto / minmax( 0, 1fr );
+	}
+}
+
+.Header {
+	grid-area: header;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 14px;
+	box-sizing: border-box;
+	padding: 14px 16px 10px;
+}
+
+.Header__Title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	font-size: 18px;
+}
+
+.Header__Icon {
+	align-self: center;
+}
+
+.Header__Tagline {
+	margin: 0;
+	color: var( --muted );
+}
+
+.Footer {
+	grid-area: footer;
+	display: flex;
+	gap: 16px;
+	padding: 12px 16px 16px;
+	font-size: 12px;
+}
+
+/* Settings */
+
+.Settings {
+	grid-area: settings;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	margin: 0 0 0 16px;
+	padding: 16px;
+	border: 1px solid var( --border );
+	border-radius: 10px;
+	background: var( --panel );
+	align-self: start;
+
+	@media ( max-width: 760px ) {
+		margin: 16px 16px 0;
+	}
+}
+
+.Field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	box-sizing: border-box;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.Field__Label {
+	padding: 0;
+	font-weight: 600;
+}
+
+.Field__Row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.Field__Range {
+	flex: 1;
+	min-width: 0;
+}
+
+.Field__Value {
+	min-width: 2ch;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.Segmented {
+	display: flex;
+	padding: 2px;
+	border: 1px solid var( --border );
+	border-radius: 7px;
+	background: var( --panel-2 );
+
+	&.-small {
+		flex: none;
+		font-size: 12px;
+	}
+}
+
+.Segmented__Item {
+	flex: 1;
+	position: relative;
+	cursor: pointer;
+}
+
+.Segmented__Item input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.Segmented__Item span {
+	display: block;
+	padding: 4px 10px;
+	border-radius: 5px;
+	text-align: center;
+	white-space: nowrap;
+}
+
+.Segmented__Item input:checked + span {
+	background: var( --accent );
+	color: var( --accent-text );
+}
+
+.Segmented__Item input:focus-visible + span {
+	outline: 2px solid var( --accent );
+	outline-offset: 1px;
+}
+
+.Segmented__Item span:where( .Segmented.-small * ) {
+	padding: 2px 8px;
+}
+
+.Actions {
+	display: flex;
+	gap: 8px;
+}
+
+.Button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	padding: 7px 14px;
+	border: 1px solid var( --border );
+	border-radius: 6px;
+	background: var( --panel-2 );
+	white-space: nowrap;
+	cursor: pointer;
+
+	&:hover:not( :disabled ) {
+		border-color: var( --accent );
+	}
+
+	&.-primary {
+		flex: 1;
+		border-color: var( --accent );
+		background: var( --accent );
+		color: var( --accent-text );
+		font-weight: 600;
+	}
+
+	&.-small {
+		padding: 3px 10px;
+		font-size: 12px;
+	}
+
+	&:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+}
+
+.Status {
+	min-height: 1.5em;
+	color: var( --muted );
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+
+	&:empty {
+		display: none;
+	}
+
+	&[data-kind="error"] {
+		color: var( --error );
+	}
+
+	&[data-kind="stale"] {
+		color: var( --warn );
+	}
+}
+
+.Stats {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 4px 12px;
+	margin: 0;
+	padding-top: 12px;
+	border-top: 1px solid var( --border );
+
+	dt {
+		color: var( --muted );
+	}
+
+	dd {
+		margin: 0;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+}
+
+/* Stage */
+
+.Stage {
+	grid-area: stage;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 0 16px;
+}
+
+.DropZone {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	box-sizing: border-box;
+	min-height: 360px;
+	padding: 24px;
+	border: 2px dashed var( --border );
+	border-radius: 10px;
+	background: var( --panel );
+	cursor: pointer;
+
+	&:hover, &:where( .Stage.-dragging * ) {
+		border-color: var( --accent );
+	}
+}
+
+.DropZone__Title {
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.DropZone__Subtitle, .DropZone__Formats {
+	color: var( --muted );
+}
+
+.DropZone__Formats {
+	font-size: 12px;
+}
+
+.Viewer {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var( --border );
+	border-radius: 10px;
+	background: var( --panel );
+	overflow: hidden;
+
+	&:where( .Stage.-dragging * ) {
+		border-color: var( --accent );
+	}
+}
+
+.Viewer__Toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var( --border );
+}
+
+.Viewer__Name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.Viewer__Spacer {
+	flex: 1;
+}
+
+.Viewer__Scroll {
+	display: flex;
+	height: min( 64vh, 720px );
+	overflow: auto;
+	background: repeating-conic-gradient( var( --checker-a ) 0 25%, var( --checker-b ) 0 50% ) 0 0 / 16px 16px;
+}
+
+.Viewer__Frame {
+	--split: 50%;
+	position: relative;
+	flex: none;
+	margin: auto;
+	touch-action: none;
+}
+
+.Viewer__Canvas {
+	display: block;
+	width: 100%;
+	height: auto;
+
+	&:where( .Viewer__Frame.-compare * ) {
+		clip-path: inset( 0 calc( 100% - var( --split ) ) 0 0 );
+	}
+
+	&:where( .Viewer__Frame.-pixelated * ) {
+		image-rendering: pixelated;
+	}
+
+	&.-reduced {
+		position: absolute;
+		inset: 0;
+		clip-path: inset( 0 0 0 var( --split ) );
+		cursor: ew-resize;
+	}
+}
+
+.Viewer__Split {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: var( --split );
+	width: 2px;
+	margin-left: -1px;
+	background: var( --accent );
+	box-shadow: 0 0 0 1px rgba( 0, 0, 0, 0.25 );
+	pointer-events: none;
+}
+
+.Viewer__Labels {
+	display: flex;
+	justify-content: space-between;
+	padding: 6px 12px;
+	border-top: 1px solid var( --border );
+	color: var( --muted );
+	font-size: 12px;
+}
+
+/* Palette */
+
+.Palette {
+	padding: 12px;
+	border: 1px solid var( --border );
+	border-radius: 10px;
+	background: var( --panel );
+}
+
+.Palette__Title {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	margin: 0 0 8px;
+	font-size: 14px;
+}
+
+.Palette__Swatches {
+	display: grid;
+	grid-template-columns: repeat( auto-fill, minmax( 28px, 1fr ) );
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.Palette__Swatch {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	aspect-ratio: 1;
+	padding: 0;
+	border: 1px solid rgba( 128, 128, 128, 0.35 );
+	border-radius: 4px;
+	background:
+		linear-gradient( var( --color ), var( --color ) ),
+		repeating-conic-gradient( var( --checker-a ) 0 25%, var( --checker-b ) 0 50% ) 0 0 / 8px 8px;
+	cursor: copy;
+
+	&:hover {
+		outline: 2px solid var( --accent );
+		outline-offset: 1px;
+	}
+}
