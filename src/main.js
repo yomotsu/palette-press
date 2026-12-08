@@ -16,7 +16,10 @@ const STATUS_LABELS = {
 const FINISHED = [ 'done', 'error', 'cancelled' ];
 const MIME_TYPES = { jxl: 'image/jxl', png: 'image/png' };
 const DEFAULT_SETTINGS = { format: 'jxl', effort: 10, colors: 256, dither: true };
-const MIN_EFFORT = 1;
+// libjxl 0.13 skips the palette at efforts 2–4 on images over 8 groups (256 px squares),
+// and at effort 1 whenever two palette colors share a 16-bit hash, so the app starts at 5.
+// The select still lists 1–10, with 1–4 disabled.
+const MIN_EFFORT = 5;
 const MAX_EFFORT = 10;
 const SETTINGS_KEY = 'palette-press:settings';
 const PREVIEW_MAX_ZOOM = 3;
@@ -47,7 +50,6 @@ const elements = {
 	dither: $( '#dither' ),
 	effortField: $( '#effort-field' ),
 	effort: $( '#effort' ),
-	effortNumber: $( '#effort-number' ),
 	formatHint: $( '#format-hint' ),
 	saveZip: $( '#save-zip' ),
 	resetSettings: $( '#reset-settings' ),
@@ -87,6 +89,20 @@ const pool = createPool( CONCURRENCY, createWorker );
 let previewClient = null;
 
 // Settings ------------------------------------------------------------------
+
+function fillEffortOptions() {
+
+	for ( let effort = 1; effort <= MAX_EFFORT; effort ++ ) {
+
+		const option = document.createElement( 'option' );
+		option.value = effort;
+		option.textContent = effort;
+		option.disabled = effort < MIN_EFFORT;
+		elements.effort.append( option );
+
+	}
+
+}
 
 function clampEffort( value ) {
 
@@ -148,7 +164,6 @@ function renderSettings() {
 	elements.dither.checked = settings.dither;
 	elements.effortField.hidden = settings.format !== 'jxl';
 	elements.effort.value = settings.effort;
-	elements.effortNumber.value = settings.effort;
 	document.querySelector( `input[name="format"][value="${ settings.format }"]` ).checked = true;
 	elements.formatHint.textContent = t( settings.format === 'jxl' ? 'settings.jxlHint' : 'settings.pngHint' );
 
@@ -1145,8 +1160,7 @@ function setupEvents() {
 	elements.colors.addEventListener( 'keydown', handleColorsKeydown );
 	elements.colorsNumber.addEventListener( 'change', () => updateSettings( { colors: elements.colorsNumber.value } ) );
 	elements.dither.addEventListener( 'change', () => updateSettings( { dither: elements.dither.checked } ) );
-	elements.effort.addEventListener( 'input', () => updateSettings( { effort: elements.effort.value } ) );
-	elements.effortNumber.addEventListener( 'change', () => updateSettings( { effort: elements.effortNumber.value } ) );
+	elements.effort.addEventListener( 'change', () => updateSettings( { effort: elements.effort.value } ) );
 	for ( const radio of document.querySelectorAll( 'input[name="format"]' ) ) {
 
 		radio.addEventListener( 'change', () => updateSettings( { format: radio.value, colors: colorsForFormat( settings.colors, radio.value ) } ) );
@@ -1251,6 +1265,7 @@ function setupEvents() {
 
 }
 
+fillEffortOptions();
 translateDocument();
 elements.appVersion.textContent = `v${ __APP_VERSION__ }`;
 settings = loadSettings();
