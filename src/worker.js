@@ -89,7 +89,7 @@ const handlers = {
 		const image = await decode( name, file );
 		const indexed = quantize( image, { ...options, format } );
 		const bytes = await encode( image, indexed, format );
-		return { result: { bytes, colors: indexed.palette.length }, transfer: [ bytes.buffer ] };
+		return { result: { bytes, colors: indexed.palette.length, width: image.width, height: image.height }, transfer: [ bytes.buffer ] };
 
 	},
 	async preview( { key, name, file, options }, id ) {

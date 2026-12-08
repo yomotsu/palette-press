@@ -302,3 +302,45 @@ export function decodePgx( bytes ) {
 	} );
 
 }
+
+// Reads only the header: { width, height } or null.
+export function readNetpbmSize( bytes ) {
+
+	try {
+
+		const magic = String.fromCharCode( bytes[ 0 ], bytes[ 1 ] );
+		const reader = createReader( bytes, 2 );
+
+		if ( magic === 'P7' ) {
+
+			const header = {};
+			for ( ;; ) {
+
+				const key = reader.token();
+				if ( key === 'ENDHDR' ) break;
+				if ( key === 'WIDTH' || key === 'HEIGHT' ) header[ key ] = reader.integer();
+
+			}
+
+			return header.WIDTH && header.HEIGHT ? { width: header.WIDTH, height: header.HEIGHT } : null;
+
+		}
+
+		if ( ! /^P[1-6]$|^P[Ff]$/.test( magic ) ) return null;
+		return { width: reader.integer(), height: reader.integer() };
+
+	} catch ( error ) {
+
+		return null;
+
+	}
+
+}
+
+export function readPgxSize( bytes ) {
+
+	const header = new TextDecoder().decode( bytes.subarray( 0, Math.min( bytes.length, 128 ) ) );
+	const match = /^PG\s*(?:ML|LM)\s*[+-]?\s*\d+\s+(\d+)\s+(\d+)/.exec( header );
+	return match ? { width: Number( match[ 1 ] ), height: Number( match[ 2 ] ) } : null;
+
+}

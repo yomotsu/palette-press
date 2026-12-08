@@ -291,6 +291,10 @@ input[type="checkbox"], input[type="radio"] {
 		font-variant-numeric: tabular-nums;
 	}
 
+	&.-inputSize {
+		width: 112px;
+	}
+
 	&.-colors {
 		box-sizing: border-box;
 		width: 64px;
@@ -325,6 +329,16 @@ input[type="checkbox"], input[type="radio"] {
 		&:hover {
 			background: color-mix( in srgb, var( --accent ) 24%, var( --panel ) );
 		}
+	}
+}
+
+.FileTable__RowDimensions {
+	display: block;
+	font-size: 11px;
+	color: var( --muted );
+
+	&:empty {
+		display: none;
 	}
 }
 

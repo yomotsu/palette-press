@@ -2,6 +2,7 @@ import { zipSync } from 'fflate';
 import { t, translateDocument } from './i18n.mjs';
 import { clampColors, colorsToSlider, maxColorsFor, sliderRangeFor, sliderToColors } from './lib/colors.mjs';
 import { displayOrder } from './palette-order.mjs';
+import { readImageSize } from './lib/image-size.mjs';
 import { extensionOf, filesFromDataTransfer, hasThumbnail, isSupported, outputName, uniquePaths } from './files.mjs';
 import { CancelledError, createPool, createWorkerClient } from './pool.mjs';
 
@@ -298,13 +299,14 @@ function updatePreviewActionStates() {
 
 function renderRow( item ) {
 
-	const { row, select, name, dir, inputSize, outputSize, ratio, colors, status, download, remove } = item.dom;
+	const { row, select, name, dir, inputSize, dimensions, outputSize, ratio, colors, status, download, remove } = item.dom;
 	select.checked = item.checked;
 	row.classList.toggle( '-checked', item.checked );
 	name.textContent = item.file.name;
 	dir.textContent = item.directory;
 	dir.title = item.directory;
 	inputSize.textContent = formatSize( item.file.size );
+	dimensions.textContent = item.size ? `w${ item.size.width } x h${ item.size.height }` : '';
 	outputSize.textContent = item.output ? formatSize( item.output.bytes.length ) : '—';
 	const percent = item.output && item.file.size > 0 ? item.output.bytes.length / item.file.size * 100 : null;
 	ratio.textContent = percent === null ? '—' : `${ percent.toFixed( 1 ) }%`;
@@ -319,16 +321,42 @@ function renderRow( item ) {
 
 }
 
+function setItemSize( item, width, height ) {
+
+	if ( ! width || ! height || ! rows.includes( item ) ) return;
+	if ( item.size && item.size.width === width && item.size.height === height ) return;
+	item.size = { width, height };
+	renderRow( item );
+
+}
+
+// Formats without a thumbnail get their size from the file header. A header past the first
+// 64 KB (rare HEIF layouts) leaves the size blank until a preview or conversion decodes the image.
+async function loadHeaderSize( item ) {
+
+	const bytes = new Uint8Array( await item.file.slice( 0, 0x10000 ).arrayBuffer() );
+	const size = readImageSize( bytes, extensionOf( item.file.name ) );
+	if ( size ) setItemSize( item, size.width, size.height );
+
+}
+
 function loadThumbnail( item ) {
 
 	item.dom.thumbnailPlaceholder.textContent = extensionOf( item.file.name ).slice( 1 ).toUpperCase();
-	if ( ! hasThumbnail( item.file.name ) ) return;
+	if ( ! hasThumbnail( item.file.name ) ) {
+
+		loadHeaderSize( item ).catch( () => {} );
+		return;
+
+	}
 
 	item.thumbnailUrl = URL.createObjectURL( item.file );
 	item.dom.thumbnailImage.addEventListener( 'load', () => {
 
 		item.dom.thumbnailImage.hidden = false;
 		item.dom.thumbnailPlaceholder.hidden = true;
+		// Like createImageBitmap in the worker, the image element applies the EXIF orientation.
+		setItemSize( item, item.dom.thumbnailImage.naturalWidth, item.dom.thumbnailImage.naturalHeight );
 
 	}, { once: true } );
 	item.dom.thumbnailImage.src = item.thumbnailUrl;
@@ -349,6 +377,7 @@ function addItem( file, directory ) {
 		output: null,
 		message: '',
 		thumbnailUrl: null,
+		size: null,
 		dom: {
 			row,
 			select: row.querySelector( '.FileTable__RowSelect' ),
@@ -357,6 +386,7 @@ function addItem( file, directory ) {
 			name: row.querySelector( '.FileCell__Name' ),
 			dir: row.querySelector( '.FileCell__Dir' ),
 			inputSize: row.querySelector( '.FileTable__RowInputSize' ),
+			dimensions: row.querySelector( '.FileTable__RowDimensions' ),
 			outputSize: row.querySelector( '.FileTable__RowOutputSize' ),
 			ratio: row.querySelector( '.FileTable__RowRatio' ),
 			colors: row.querySelector( '.FileTable__RowColors' ),
@@ -526,6 +556,7 @@ async function convertItems() {
 			} );
 			item.status = 'done';
 			item.output = { bytes: result.bytes, colors: result.colors, format };
+			setItemSize( item, result.width, result.height );
 
 		} catch ( error ) {
 
@@ -668,6 +699,7 @@ async function refreshPreview() {
 		} );
 		if ( generation !== previewGeneration ) return;
 
+		setItemSize( item, result.width, result.height );
 		const firstImage = imageWidth === 0;
 		imageWidth = result.width;
 		imageHeight = result.height;
