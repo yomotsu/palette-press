@@ -483,7 +483,7 @@ function saveZip() {
 
 }
 
-// Export --------------------------------------------------------------------
+// Convert -------------------------------------------------------------------
 
 async function convertItems() {
 
@@ -1146,7 +1146,7 @@ function setupEvents() {
 
 		if ( isTextEntry( event.target ) ) return;
 
-		// Enter does what the Export button does. Buttons, links and selects keep their own Enter.
+		// Enter does what the Convert button does. Buttons, links and selects keep their own Enter.
 		if ( event.key === 'Enter' ) {
 
 			if ( event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ) return;
