@@ -48,9 +48,8 @@ const elements = {
 	colors: $( '#colors' ),
 	colorsNumber: $( '#colors-number' ),
 	dither: $( '#dither' ),
-	effortField: $( '#effort-field' ),
 	effort: $( '#effort' ),
-	formatHint: $( '#format-hint' ),
+	formatPanels: [ ...document.querySelectorAll( '.FormatOptions__Panel' ) ],
 	saveZip: $( '#save-zip' ),
 	resetSettings: $( '#reset-settings' ),
 	appVersion: $( '#app-version' ),
@@ -165,10 +164,9 @@ function renderSettings() {
 	elements.colorsNumber.max = maxColorsFor( settings.format );
 	elements.colorsNumber.value = settings.colors;
 	elements.dither.checked = settings.dither;
-	elements.effortField.hidden = settings.format !== 'jxl';
 	elements.effort.value = settings.effort;
 	document.querySelector( `input[name="format"][value="${ settings.format }"]` ).checked = true;
-	elements.formatHint.textContent = t( settings.format === 'jxl' ? 'settings.jxlHint' : 'settings.pngHint' );
+	for ( const panel of elements.formatPanels ) panel.classList.toggle( '-inactive', panel.dataset.format !== settings.format );
 
 }
 

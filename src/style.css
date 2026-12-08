@@ -545,6 +545,20 @@ input[type="checkbox"], input[type="radio"] {
 	margin: 14px 0 12px;
 }
 
+/* Both formats' options share one grid cell, so the section keeps the taller one's height
+   and the settings below do not move when the format changes. */
+.FormatOptions {
+	display: grid;
+}
+
+.FormatOptions__Panel {
+	grid-area: 1 / 1;
+
+	&.-inactive {
+		visibility: hidden;
+	}
+}
+
 .Field {
 	margin: 10px 0;
 

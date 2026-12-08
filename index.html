@@ -103,12 +103,18 @@
 					<label class="Segmented__Option"><input type="radio" name="format" value="jxl"> <span>JPEG XL</span></label>
 					<label class="Segmented__Option"><input type="radio" name="format" value="png"> <span>PNG-8</span></label>
 				</div>
-				<p class="Hint" id="format-hint"></p>
-
-				<div class="Field" id="effort-field">
-					<div class="Field__Head">
-						<label class="Field__Label" for="effort">Effort</label>
-						<select id="effort"></select>
+				<div class="FormatOptions">
+					<div class="FormatOptions__Panel" data-format="jxl">
+						<p class="Hint" data-i18n="settings.jxlHint">Saved lossless (Distance: 0). Higher Effort makes files smaller but takes longer to compress.</p>
+						<div class="Field">
+							<div class="Field__Head">
+								<label class="Field__Label" for="effort">Effort</label>
+								<select id="effort"></select>
+							</div>
+						</div>
+					</div>
+					<div class="FormatOptions__Panel" data-format="png">
+						<p class="Hint" data-i18n="settings.pngHint">Stored at 1, 2, 4, or 8 bits per pixel depending on the colors.</p>
 					</div>
 				</div>
 			</section>
