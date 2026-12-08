@@ -558,6 +558,11 @@ input[type="checkbox"], input[type="radio"] {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
+
+	select {
+		box-sizing: border-box;
+		width: 72px;
+	}
 }
 
 .Field__Label {
