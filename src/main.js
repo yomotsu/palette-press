@@ -15,7 +15,7 @@ const STATUS_LABELS = {
 };
 const FINISHED = [ 'done', 'error', 'cancelled' ];
 const MIME_TYPES = { jxl: 'image/jxl', png: 'image/png' };
-const DEFAULT_SETTINGS = { format: 'jxl', colors: 64, dither: true };
+const DEFAULT_SETTINGS = { format: 'jxl', colors: 256, dither: true };
 const SETTINGS_KEY = 'palette-press:settings';
 const PREVIEW_MAX_ZOOM = 3;
 const PREVIEW_ZOOM_STEP = 10; // percentage points for the + / − buttons and keys
