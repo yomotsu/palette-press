@@ -143,6 +143,14 @@ function reductionOptions() {
 
 }
 
+// Switching to PNG-8 snaps the count to the nearest power of two (on a log scale), the steps its slider uses.
+function colorsForFormat( colors, format ) {
+
+	const clamped = clampColors( colors, format );
+	return format === 'png' ? sliderToColors( colorsToSlider( clamped, format ), format ) : clamped;
+
+}
+
 function updateSettings( changes ) {
 
 	const reductionBefore = JSON.stringify( reductionOptions() );
@@ -1018,7 +1026,7 @@ function setupEvents() {
 	elements.dither.addEventListener( 'change', () => updateSettings( { dither: elements.dither.checked } ) );
 	for ( const radio of document.querySelectorAll( 'input[name="format"]' ) ) {
 
-		radio.addEventListener( 'change', () => updateSettings( { format: radio.value } ) );
+		radio.addEventListener( 'change', () => updateSettings( { format: radio.value, colors: colorsForFormat( settings.colors, radio.value ) } ) );
 
 	}
 
