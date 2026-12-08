@@ -90,13 +90,16 @@ let previewClient = null;
 
 // Settings ------------------------------------------------------------------
 
+// libjxl's SpeedTier names (lib/jxl/common.h); effort n is tier 10 - n.
+const EFFORT_NAMES = [ '', 'lightning', 'thunder', 'falcon', 'cheetah', 'hare', 'wombat', 'squirrel', 'kitten', 'tortoise', 'glacier' ];
+
 function fillEffortOptions() {
 
 	for ( let effort = 1; effort <= MAX_EFFORT; effort ++ ) {
 
 		const option = document.createElement( 'option' );
 		option.value = effort;
-		option.textContent = effort;
+		option.textContent = `${ effort } (${ EFFORT_NAMES[ effort ] })`;
 		option.disabled = effort < MIN_EFFORT;
 		elements.effort.append( option );
 
