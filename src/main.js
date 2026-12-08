@@ -15,7 +15,9 @@ const STATUS_LABELS = {
 };
 const FINISHED = [ 'done', 'error', 'cancelled' ];
 const MIME_TYPES = { jxl: 'image/jxl', png: 'image/png' };
-const DEFAULT_SETTINGS = { format: 'jxl', colors: 256, dither: true };
+const DEFAULT_SETTINGS = { format: 'jxl', effort: 10, colors: 256, dither: true };
+const MIN_EFFORT = 1;
+const MAX_EFFORT = 10;
 const SETTINGS_KEY = 'palette-press:settings';
 const PREVIEW_MAX_ZOOM = 3;
 const PREVIEW_ZOOM_STEP = 10; // percentage points for the + / − buttons and keys
@@ -43,6 +45,9 @@ const elements = {
 	colors: $( '#colors' ),
 	colorsNumber: $( '#colors-number' ),
 	dither: $( '#dither' ),
+	effortField: $( '#effort-field' ),
+	effort: $( '#effort' ),
+	effortNumber: $( '#effort-number' ),
 	formatHint: $( '#format-hint' ),
 	saveZip: $( '#save-zip' ),
 	resetSettings: $( '#reset-settings' ),
@@ -83,6 +88,14 @@ let previewClient = null;
 
 // Settings ------------------------------------------------------------------
 
+function clampEffort( value ) {
+
+	const effort = Math.round( Number( value ) );
+	if ( ! Number.isFinite( effort ) ) return DEFAULT_SETTINGS.effort;
+	return Math.min( MAX_EFFORT, Math.max( MIN_EFFORT, effort ) );
+
+}
+
 function normalizeSettings( value ) {
 
 	const source = value && typeof value === 'object' ? value : {};
@@ -92,6 +105,7 @@ function normalizeSettings( value ) {
 		colors: source.colors === undefined ? DEFAULT_SETTINGS.colors : clampColors( source.colors, format ),
 		// Settings saved before dithering became on/off held a kernel name; only 'none' meant off.
 		dither: typeof source.dither === 'boolean' ? source.dither : source.dither !== 'none',
+		effort: clampEffort( source.effort ),
 	};
 
 }
@@ -132,6 +146,9 @@ function renderSettings() {
 	elements.colorsNumber.max = maxColorsFor( settings.format );
 	elements.colorsNumber.value = settings.colors;
 	elements.dither.checked = settings.dither;
+	elements.effortField.hidden = settings.format !== 'jxl';
+	elements.effort.value = settings.effort;
+	elements.effortNumber.value = settings.effort;
 	document.querySelector( `input[name="format"][value="${ settings.format }"]` ).checked = true;
 	elements.formatHint.textContent = t( settings.format === 'jxl' ? 'settings.jxlHint' : 'settings.pngHint' );
 
@@ -552,6 +569,7 @@ async function convertItems() {
 
 	const options = reductionOptions();
 	const format = settings.format;
+	const effort = settings.effort;
 	convertRunning = true;
 	cancelRequested = false;
 	elements.convert.hidden = true;
@@ -574,7 +592,7 @@ async function convertItems() {
 
 		try {
 
-			const result = await pool.run( 'convert', { name: item.file.name, file: item.file, options, format }, {
+			const result = await pool.run( 'convert', { name: item.file.name, file: item.file, options, format, effort }, {
 				onStart: () => {
 
 					item.status = 'running';
@@ -1127,6 +1145,8 @@ function setupEvents() {
 	elements.colors.addEventListener( 'keydown', handleColorsKeydown );
 	elements.colorsNumber.addEventListener( 'change', () => updateSettings( { colors: elements.colorsNumber.value } ) );
 	elements.dither.addEventListener( 'change', () => updateSettings( { dither: elements.dither.checked } ) );
+	elements.effort.addEventListener( 'input', () => updateSettings( { effort: elements.effort.value } ) );
+	elements.effortNumber.addEventListener( 'change', () => updateSettings( { effort: elements.effortNumber.value } ) );
 	for ( const radio of document.querySelectorAll( 'input[name="format"]' ) ) {
 
 		radio.addEventListener( 'change', () => updateSettings( { format: radio.value, colors: colorsForFormat( settings.colors, radio.value ) } ) );

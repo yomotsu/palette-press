@@ -72,23 +72,23 @@ async function decodeCached( key, name, file ) {
 
 }
 
-function encode( image, indexed, format ) {
+function encode( image, indexed, format, effort ) {
 
 	const indexedImage = { width: image.width, height: image.height, indices: indexed.indices, palette: indexed.palette };
 	if ( format === 'png' ) return encodePng8( indexedImage );
 
 	// libjxl's modular mode detects the limited color count and stores it as a palette transform.
 	const input = jxlInput( indexedImage );
-	return cjxl( [ input.name, 'output.jxl', '-d', '0', '-e', '10', ...JXL_PALETTE_ARGS ], { [ input.name ]: input.bytes }, 'output.jxl' );
+	return cjxl( [ input.name, 'output.jxl', '-d', '0', '-e', String( effort ), ...JXL_PALETTE_ARGS ], { [ input.name ]: input.bytes }, 'output.jxl' );
 
 }
 
 const handlers = {
-	async convert( { name, file, options, format } ) {
+	async convert( { name, file, options, format, effort } ) {
 
 		const image = await decode( name, file );
 		const indexed = quantize( image, { ...options, format } );
-		const bytes = await encode( image, indexed, format );
+		const bytes = await encode( image, indexed, format, effort );
 		return { result: { bytes, colors: indexed.palette.length, width: image.width, height: image.height }, transfer: [ bytes.buffer ] };
 
 	},
