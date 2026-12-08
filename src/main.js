@@ -143,11 +143,12 @@ function reductionOptions() {
 
 }
 
-// Switching to PNG-8 snaps the count to the nearest power of two (on a log scale), the steps its slider uses.
+// Switching to PNG-8 rounds the count up to a power of two, the steps its slider uses.
+// Clamping first keeps it at 256 or below.
 function colorsForFormat( colors, format ) {
 
 	const clamped = clampColors( colors, format );
-	return format === 'png' ? sliderToColors( colorsToSlider( clamped, format ), format ) : clamped;
+	return format === 'png' ? 2 ** Math.ceil( Math.log2( clamped ) ) : clamped;
 
 }
 
