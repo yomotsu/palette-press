@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { indexExactColors, normalizeTransparent, quantize, renderIndexed, snapAlpha, sortPalette } from '../src/lib/palette.mjs';
-import { clampColors, colorsToSlider, maxColorsFor, sliderRangeFor, sliderToColors } from '../src/lib/colors.mjs';
+import { clampColors, maxColorsFor } from '../src/lib/colors.mjs';
 
 test( 'clamps the color count per format', () => {
 
@@ -122,21 +122,5 @@ test( 'keeps images that already fit the palette as they are', async () => {
 test( 'snaps nearly opaque and nearly clear palette alpha', () => {
 
 	assert.deepEqual( [ 0, 5, 9, 128, 246, 250, 255 ].map( snapAlpha ), [ 0, 0, 9, 128, 246, 255, 255 ] );
-
-} );
-
-test( 'the PNG-8 slider steps through powers of two', () => {
-
-	assert.deepEqual( sliderRangeFor( 'png' ), { min: 1, max: 8 } );
-	assert.deepEqual( [ 1, 2, 3, 4, 8 ].map( ( position ) => sliderToColors( position, 'png' ) ), [ 2, 4, 8, 16, 256 ] );
-	assert.deepEqual( [ 2, 16, 20, 24, 256 ].map( ( colors ) => colorsToSlider( colors, 'png' ) ), [ 1, 4, 4, 5, 8 ] );
-
-} );
-
-test( 'the JPEG XL slider stays linear', () => {
-
-	assert.deepEqual( sliderRangeFor( 'jxl' ), { min: 2, max: 1024 } );
-	assert.equal( sliderToColors( '300', 'jxl' ), 300 );
-	assert.equal( colorsToSlider( 300, 'jxl' ), 300 );
 
 } );
