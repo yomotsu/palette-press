@@ -959,9 +959,13 @@ input[type="checkbox"], input[type="radio"] {
 
 .Brand {
 	display: flex;
-	align-items: center;
+	align-items: baseline;
 	gap: 8px;
 	padding: 8px 0 4px;
+}
+
+.Brand__Icon {
+	align-self: center;
 }
 
 .Brand__Title {
