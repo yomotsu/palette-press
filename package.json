@@ -16,7 +16,6 @@
 	},
 	"dependencies": {
 		"fflate": "0.8.2",
-		"image-q": "4.0.0",
 		"libheif-js": "1.23.7"
 	},
 	"devDependencies": {

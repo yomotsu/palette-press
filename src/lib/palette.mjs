@@ -1,10 +1,7 @@
-import { buildPaletteSync, utils } from 'image-q';
+import { fromWorking, toWorking } from './color-space.mjs';
 import { clampColors } from './colors.mjs';
-import { QUANTIZERS } from './options.mjs';
-import { remap } from './remap.mjs';
-
-// image-q keeps one object per pixel, so the palette is built from a sample of at most this many pixels.
-const SAMPLE_LIMIT = 1 << 20;
+import { buildHistogram, medianCut, refinePalette } from './mediancut.mjs';
+import { buildDitherMap, buildSmoothnessMap, remapDithered, remapNearest } from './remap.mjs';
 
 // Fully transparent pixels carry arbitrary RGB; fold them into one color so they take a single palette slot.
 export function normalizeTransparent( rgba ) {
@@ -31,7 +28,7 @@ export function indexExactColors( rgba, maxColors ) {
 
 	const pixels = new Uint32Array( rgba.buffer, rgba.byteOffset, rgba.length / 4 );
 	const indexByColor = new Map();
-	const indices = new Uint8Array( pixels.length );
+	const indices = maxColors > 256 ? new Uint16Array( pixels.length ) : new Uint8Array( pixels.length );
 	const palette = [];
 
 	for ( let i = 0; i < pixels.length; i ++ ) {
@@ -70,14 +67,14 @@ export function sortPalette( { indices, palette } ) {
 
 	} );
 
-	const remap = new Uint8Array( palette.length );
+	const remap = new Uint16Array( palette.length );
 	order.forEach( ( oldIndex, newIndex ) => {
 
 		remap[ oldIndex ] = newIndex;
 
 	} );
 
-	const sortedIndices = new Uint8Array( indices.length );
+	const sortedIndices = new indices.constructor( indices.length );
 	for ( let i = 0; i < indices.length; i ++ ) sortedIndices[ i ] = remap[ indices[ i ] ];
 
 	return {
@@ -96,27 +93,6 @@ export function renderIndexed( { indices, palette } ) {
 
 }
 
-export function samplePixels( data, limit = SAMPLE_LIMIT ) {
-
-	const pixelCount = data.length / 4;
-	if ( pixelCount <= limit ) return data;
-
-	// Jittered stride sampling: even coverage without locking onto periodic patterns.
-	const sample = new Uint8ClampedArray( limit * 4 );
-	const step = pixelCount / limit;
-	let seed = 1;
-	for ( let i = 0; i < limit; i ++ ) {
-
-		seed = ( seed * 1103515245 + 12345 ) >>> 0;
-		const pixel = Math.min( pixelCount - 1, Math.floor( ( i + seed / 0x100000000 ) * step ) );
-		sample.set( data.subarray( pixel * 4, pixel * 4 + 4 ), i * 4 );
-
-	}
-
-	return sample;
-
-}
-
 // Clusters mixing opaque and edge pixels average to alpha like 252; such entries would make opaque areas slightly see-through.
 const ALPHA_SNAP = 8;
 
@@ -128,34 +104,79 @@ export function snapAlpha( alpha ) {
 
 }
 
-export function buildPalette( data, colors, quantizer = 'wuquant' ) {
+function toWorkingPalette( colors ) {
 
-	const sample = samplePixels( data );
-	const container = utils.PointContainer.fromUint8Array( sample, sample.length / 4, 1 );
-	const palette = buildPaletteSync( [ container ], {
-		colorDistanceFormula: 'euclidean-bt709',
-		paletteQuantization: QUANTIZERS.includes( quantizer ) ? quantizer : 'wuquant',
-		colors,
-	} );
-	return palette.getPointContainer().getPointArray().map( ( point ) => [ point.r, point.g, point.b, snapAlpha( point.a ) ] );
+	const palette = new Float32Array( colors.length * 4 );
+	colors.forEach( ( color, i ) => toWorking( color[ 0 ], color[ 1 ], color[ 2 ], color[ 3 ], palette, i * 4 ) );
+	return palette;
 
 }
 
-export function quantize( { width, height, data }, options = {}, onProgress = () => {} ) {
+// Rounds the palette to 8-bit RGBA. Snapping alpha means the working copy is rebuilt from the rounded colors.
+function roundPalette( palette ) {
 
-	const colors = clampColors( options.colors );
-	const source = normalizeTransparent( data );
+	const colors = [];
+	for ( let i = 0; i < palette.length; i += 4 ) {
+
+		const color = fromWorking( palette[ i ], palette[ i + 1 ], palette[ i + 2 ], palette[ i + 3 ] );
+		color[ 3 ] = snapAlpha( color[ 3 ] );
+		if ( color[ 3 ] === 0 ) color.fill( 0 );
+		colors.push( color );
+
+	}
+
+	return colors;
+
+}
+
+// pngquant-style: median cut on a weighted histogram, k-means refinement, one more k-means
+// step against every pixel while remapping, then optional adaptive Floyd–Steinberg.
+export function quantize( image, options = {}, onProgress = () => {} ) {
+
+	const { width, height } = image;
+	const colors = clampColors( options.colors, options.format );
+	const source = normalizeTransparent( image.data );
+	const dither = options.dither !== false && options.dither !== 'none';
 
 	let indexed = indexExactColors( source, colors );
 	const exact = indexed !== null;
 
 	if ( ! exact ) {
 
+		const target = { width, height, data: source };
 		onProgress( 0 );
-		const palette = buildPalette( source, colors, options.quantizer );
-		onProgress( 20 );
-		const indices = remap( { width, height, data: source }, palette, options.dither, ( ratio ) => onProgress( 20 + ratio * 80 ) );
-		indexed = { indices, palette };
+		const smoothness = buildSmoothnessMap( target );
+		const histogram = buildHistogram( source, smoothness );
+		onProgress( 10 );
+		let palette = refinePalette( histogram, medianCut( histogram, colors ) );
+		palette = toWorkingPalette( roundPalette( palette ) );
+		onProgress( 30 );
+
+		const nearest = remapNearest( target, palette, ( ratio ) => onProgress( 30 + ratio * 30 ) );
+		for ( let k = 0; k < nearest.totals.length; k ++ ) {
+
+			if ( nearest.totals[ k ] === 0 ) continue;
+			for ( let c = 0; c < 4; c ++ ) palette[ k * 4 + c ] = nearest.sums[ k * 4 + c ] / nearest.totals[ k ];
+
+		}
+
+		const finalColors = roundPalette( palette );
+		palette = toWorkingPalette( finalColors );
+
+		let indices;
+		if ( dither ) {
+
+			const ditherMap = buildDitherMap( target, nearest.indices, smoothness );
+			const maxError = Math.max( nearest.meanError * 2.4, 0.0025 );
+			indices = remapDithered( target, palette, ditherMap, maxError, nearest.indices, ( ratio ) => onProgress( 60 + ratio * 40 ) );
+
+		} else {
+
+			indices = remapNearest( target, palette, ( ratio ) => onProgress( 60 + ratio * 40 ) ).indices;
+
+		}
+
+		indexed = { indices, palette: finalColors };
 
 	}
 

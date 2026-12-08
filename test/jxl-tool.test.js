@@ -47,3 +47,23 @@ test( 'reports tool failures', { skip: ! available && 'WASM not built' }, async 
 	process.exitCode = 0;
 
 } );
+
+test( 'keeps more than 256 palette colors lossless through PAM input', { skip: ! available && 'WASM not built' }, async () => {
+
+	const { jxlInput, JXL_PALETTE_ARGS } = await import( '../src/lib/jxl-input.mjs' );
+	const cjxl = await loadTool( 'cjxl' );
+	const djxl = await loadTool( 'djxl' );
+	const width = 40;
+	const height = 30;
+	const palette = Array.from( { length: 600 }, ( value, i ) => [ ( i * 7 ) % 256, ( i * 13 ) % 256, ( i * 29 ) % 256, 255 ] );
+	const indices = Uint16Array.from( { length: width * height }, ( value, i ) => ( i * 17 ) % 600 );
+	const input = jxlInput( { width, height, indices, palette } );
+	assert.equal( input.name, 'input.pam' );
+
+	const jxl = await cjxl( [ input.name, 'output.jxl', '-d', '0', '-e', '7', ...JXL_PALETTE_ARGS ], { [ input.name ]: input.bytes }, 'output.jxl' );
+	const pam = await djxl( [ 'input.jxl', 'output.pam' ], { 'input.jxl': jxl }, 'output.pam' );
+	const headerEnd = new TextDecoder().decode( pam.subarray( 0, 80 ) ).indexOf( 'ENDHDR\n' ) + 7;
+	const rgb = pam.subarray( headerEnd );
+	for ( let i = 0; i < width * height; i ++ ) assert.deepEqual( [ ...rgb.subarray( i * 3, i * 3 + 3 ) ], palette[ indices[ i ] ].slice( 0, 3 ) );
+
+} );

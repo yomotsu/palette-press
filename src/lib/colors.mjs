@@ -1,10 +1,19 @@
 export const MIN_COLORS = 2;
-export const MAX_COLORS = 256;
 
-export function clampColors( value ) {
+// PNG-8 palettes stop at 256 entries; libjxl stores up to 1024 colors as a palette.
+const MAX_COLORS = { png: 256, jxl: 1024 };
 
+export function maxColorsFor( format ) {
+
+	return MAX_COLORS[ format ] ?? MAX_COLORS.png;
+
+}
+
+export function clampColors( value, format ) {
+
+	const max = maxColorsFor( format );
 	const colors = Math.round( Number( value ) );
-	if ( ! Number.isFinite( colors ) ) return MAX_COLORS;
-	return Math.min( MAX_COLORS, Math.max( MIN_COLORS, colors ) );
+	if ( ! Number.isFinite( colors ) ) return max;
+	return Math.min( max, Math.max( MIN_COLORS, colors ) );
 
 }
