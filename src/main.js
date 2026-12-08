@@ -1,6 +1,6 @@
 import { zipSync } from 'fflate';
 import { t, translateDocument } from './i18n.mjs';
-import { clampColors, maxColorsFor } from './lib/colors.mjs';
+import { clampColors, colorsToSlider, maxColorsFor, sliderRangeFor, sliderToColors } from './lib/colors.mjs';
 import { displayOrder } from './palette-order.mjs';
 import { extensionOf, filesFromDataTransfer, hasThumbnail, isSupported, outputName, uniquePaths } from './files.mjs';
 import { CancelledError, createPool, createWorkerClient } from './pool.mjs';
@@ -124,10 +124,11 @@ function saveSettings() {
 
 function renderSettings() {
 
-	const maxColors = maxColorsFor( settings.format );
-	elements.colors.max = maxColors;
-	elements.colorsNumber.max = maxColors;
-	elements.colors.value = settings.colors;
+	const range = sliderRangeFor( settings.format );
+	elements.colors.min = range.min;
+	elements.colors.max = range.max;
+	elements.colors.value = colorsToSlider( settings.colors, settings.format );
+	elements.colorsNumber.max = maxColorsFor( settings.format );
 	elements.colorsNumber.value = settings.colors;
 	elements.dither.checked = settings.dither;
 	document.querySelector( `input[name="format"][value="${ settings.format }"]` ).checked = true;
@@ -1011,7 +1012,7 @@ function setupPreviewEvents() {
 
 function setupEvents() {
 
-	elements.colors.addEventListener( 'input', () => updateSettings( { colors: elements.colors.value } ) );
+	elements.colors.addEventListener( 'input', () => updateSettings( { colors: sliderToColors( elements.colors.value, settings.format ) } ) );
 	elements.colorsNumber.addEventListener( 'change', () => updateSettings( { colors: elements.colorsNumber.value } ) );
 	elements.dither.addEventListener( 'change', () => updateSettings( { dither: elements.dither.checked } ) );
 	for ( const radio of document.querySelectorAll( 'input[name="format"]' ) ) {
