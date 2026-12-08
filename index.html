@@ -29,7 +29,7 @@
 						<tr>
 							<th class="FileTable__Cell -select"><input class="FileTable__SelectAll" id="select-all" type="checkbox" aria-label="Select all files" data-i18n-aria-label="files.selectAll"></th>
 							<th class="FileTable__Cell -name" data-i18n="files.columnFile">File</th>
-							<th class="FileTable__Cell -num -inputSize" data-i18n="files.columnInputSize">Original</th>
+							<th class="FileTable__Cell -num" data-i18n="files.columnInputSize">Original</th>
 							<th class="FileTable__Cell -num" data-i18n="files.columnOutputSize">Output</th>
 							<th class="FileTable__Cell -num" data-i18n="files.columnRatio">Ratio</th>
 							<th class="FileTable__Cell -colors" data-i18n="files.columnColors">Colors</th>
@@ -145,10 +145,10 @@
 						<span class="FileCell__Placeholder"></span>
 						<img class="FileCell__Image" alt="" draggable="false" decoding="async" hidden>
 					</div>
-					<div class="FileCell__Label"><span class="FileCell__Name"></span><span class="FileCell__Dir"></span></div>
+					<div class="FileCell__Label"><span class="FileCell__Name"></span><span class="FileCell__Dir"></span><span class="FileCell__Dimensions"></span></div>
 				</div>
 			</td>
-			<td class="FileTable__Cell -num -inputSize"><span class="FileTable__RowInputSize"></span><span class="FileTable__RowDimensions"></span></td>
+			<td class="FileTable__Cell -num"><span class="FileTable__RowInputSize"></span></td>
 			<td class="FileTable__Cell -num"><span class="FileTable__RowOutputSize"></span></td>
 			<td class="FileTable__Cell -num"><span class="FileTable__RowRatio"></span></td>
 			<td class="FileTable__Cell -colors"><span class="FileTable__RowColors"></span></td>

@@ -386,7 +386,7 @@ function addItem( file, directory ) {
 			name: row.querySelector( '.FileCell__Name' ),
 			dir: row.querySelector( '.FileCell__Dir' ),
 			inputSize: row.querySelector( '.FileTable__RowInputSize' ),
-			dimensions: row.querySelector( '.FileTable__RowDimensions' ),
+			dimensions: row.querySelector( '.FileCell__Dimensions' ),
 			outputSize: row.querySelector( '.FileTable__RowOutputSize' ),
 			ratio: row.querySelector( '.FileTable__RowRatio' ),
 			colors: row.querySelector( '.FileTable__RowColors' ),
