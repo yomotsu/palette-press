@@ -373,12 +373,11 @@ function renderRow( item ) {
 	outputFormat.hidden = ! item.output;
 	outputFormat.textContent = item.output ? FORMAT_TAGS[ item.output.format ] : '';
 	outputFormat.className = item.output ? `FileTable__RowFormat -${ item.output.format }` : 'FileTable__RowFormat';
-	// How much smaller the output is than the original. When it grew, the increase is shown
-	// with a plus sign instead (1.3 times the size is +30%), so the value never drops below -100%.
-	const saved = item.output && item.file.size > 0 ? ( 1 - item.output.bytes.length / item.file.size ) * 100 : null;
-	ratio.textContent = saved === null ? '—' : saved < 0 ? `+${ ( - saved ).toFixed( 1 ) }%` : `${ saved.toFixed( 1 ) }%`;
-	ratio.classList.toggle( '-smaller', saved !== null && saved > 0 );
-	ratio.classList.toggle( '-larger', saved !== null && saved < 0 );
+	// Size change from the original: half the size is -50%, 1.3 times the size is +30%.
+	const change = item.output && item.file.size > 0 ? ( item.output.bytes.length / item.file.size - 1 ) * 100 : null;
+	ratio.textContent = change === null ? '—' : `${ change > 0 ? '+' : '' }${ change.toFixed( 1 ) }%`;
+	ratio.classList.toggle( '-smaller', change !== null && change < 0 );
+	ratio.classList.toggle( '-larger', change !== null && change > 0 );
 	colors.textContent = item.output ? String( item.output.colors ) : '—';
 	status.textContent = t( STATUS_LABELS[ item.status ] );
 	status.className = `Status -${ item.status }`;
