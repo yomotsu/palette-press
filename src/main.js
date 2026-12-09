@@ -16,7 +16,7 @@ const STATUS_LABELS = {
 const FINISHED = [ 'done', 'error', 'cancelled' ];
 const MIME_TYPES = { jxl: 'image/jxl', png: 'image/png' };
 const FORMAT_TAGS = { jxl: 'JXL', png: 'PNG' };
-const DEFAULT_SETTINGS = { format: 'jxl', effort: 10, colors: 256, dither: true };
+const DEFAULT_SETTINGS = { format: 'jxl', effort: 7, colors: 256, dither: true };
 // libjxl 0.13 skips the palette at efforts 2–4 on images over 8 groups (256 px squares),
 // and at effort 1 whenever two palette colors share a 16-bit hash, so the app starts at 5.
 // The select still lists 1–10, with 1–4 disabled.
