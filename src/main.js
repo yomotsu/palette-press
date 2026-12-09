@@ -15,6 +15,7 @@ const STATUS_LABELS = {
 };
 const FINISHED = [ 'done', 'error', 'cancelled' ];
 const MIME_TYPES = { jxl: 'image/jxl', png: 'image/png' };
+const FORMAT_TAGS = { jxl: 'JXL', png: 'PNG' };
 const DEFAULT_SETTINGS = { format: 'jxl', effort: 10, colors: 256, dither: true };
 // libjxl 0.13 skips the palette at efforts 2–4 on images over 8 groups (256 px squares),
 // and at effort 1 whenever two palette colors share a 16-bit hash, so the app starts at 5.
@@ -360,7 +361,7 @@ function updatePreviewActionStates() {
 
 function renderRow( item ) {
 
-	const { row, select, name, dir, inputSize, dimensions, outputSize, ratio, colors, status, download, remove } = item.dom;
+	const { row, select, name, dir, inputSize, dimensions, outputSize, outputFormat, ratio, colors, status, download, remove } = item.dom;
 	select.checked = item.checked;
 	row.classList.toggle( '-checked', item.checked );
 	name.textContent = item.file.name;
@@ -369,6 +370,9 @@ function renderRow( item ) {
 	inputSize.textContent = formatSize( item.file.size );
 	dimensions.textContent = item.size ? `w${ item.size.width } x h${ item.size.height }` : '';
 	outputSize.textContent = item.output ? formatSize( item.output.bytes.length ) : '—';
+	outputFormat.hidden = ! item.output;
+	outputFormat.textContent = item.output ? FORMAT_TAGS[ item.output.format ] : '';
+	outputFormat.className = item.output ? `FileTable__RowFormat -${ item.output.format }` : 'FileTable__RowFormat';
 	const percent = item.output && item.file.size > 0 ? item.output.bytes.length / item.file.size * 100 : null;
 	ratio.textContent = percent === null ? '—' : `${ percent.toFixed( 1 ) }%`;
 	ratio.classList.toggle( '-smaller', percent !== null && percent < 100 );
@@ -449,6 +453,7 @@ function addItem( file, directory ) {
 			inputSize: row.querySelector( '.FileTable__RowInputSize' ),
 			dimensions: row.querySelector( '.FileCell__Dimensions' ),
 			outputSize: row.querySelector( '.FileTable__RowOutputSize' ),
+			outputFormat: row.querySelector( '.FileTable__RowFormat' ),
 			ratio: row.querySelector( '.FileTable__RowRatio' ),
 			colors: row.querySelector( '.FileTable__RowColors' ),
 			status: row.querySelector( '.Status' ),

@@ -338,18 +338,24 @@ input[type="checkbox"], input[type="radio"] {
 	}
 }
 
-.FileTable__Transcoding {
+/* Same pill as JXLPress's "Transcoding" tag. */
+.FileTable__RowFormat {
+	--tag-color: var( --accent );
 	display: block;
 	width: fit-content;
-	margin: 2px auto 0;
-	padding: 0 3px;
-	border: 1px solid color-mix( in srgb, var( --accent ) 35%, transparent );
+	margin: 2px 0 0 auto;
+	padding: 0 4px;
+	border: 1px solid color-mix( in srgb, var( --tag-color ) 35%, transparent );
 	border-radius: 999px;
-	color: var( --accent );
+	color: var( --tag-color );
 	font-size: 10px;
 	font-weight: 600;
 	font-variant-numeric: normal;
 	line-height: 1.4;
+
+	&.-png {
+		--tag-color: var( --ok );
+	}
 
 	&[hidden] {
 		display: none;
