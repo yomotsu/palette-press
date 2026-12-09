@@ -381,7 +381,7 @@ function renderRow( item ) {
 	status.textContent = t( STATUS_LABELS[ item.status ] );
 	status.className = `Status -${ item.status }`;
 	status.title = item.status === 'error' ? item.message : '';
-	download.hidden = item.status !== 'done';
+	download.classList.toggle( '-unavailable', item.status !== 'done' );
 	remove.disabled = item.status === 'running';
 
 }

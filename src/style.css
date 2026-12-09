@@ -338,6 +338,14 @@ input[type="checkbox"], input[type="radio"] {
 	}
 }
 
+/* Keeps its space while hidden so the Preview button does not shift when a row finishes. */
+.FileTable__RowDownload {
+
+	&.-unavailable {
+		visibility: hidden;
+	}
+}
+
 /* Same pill as JXLPress's "Transcoding" tag. */
 .FileTable__RowFormat {
 	--tag-color: var( --accent );
