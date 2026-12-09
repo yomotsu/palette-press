@@ -373,10 +373,11 @@ function renderRow( item ) {
 	outputFormat.hidden = ! item.output;
 	outputFormat.textContent = item.output ? FORMAT_TAGS[ item.output.format ] : '';
 	outputFormat.className = item.output ? `FileTable__RowFormat -${ item.output.format }` : 'FileTable__RowFormat';
-	const percent = item.output && item.file.size > 0 ? item.output.bytes.length / item.file.size * 100 : null;
-	ratio.textContent = percent === null ? '—' : `${ percent.toFixed( 1 ) }%`;
-	ratio.classList.toggle( '-smaller', percent !== null && percent < 100 );
-	ratio.classList.toggle( '-larger', percent !== null && percent > 100 );
+	// How much smaller the output is than the original; negative when it grew.
+	const saved = item.output && item.file.size > 0 ? ( 1 - item.output.bytes.length / item.file.size ) * 100 : null;
+	ratio.textContent = saved === null ? '—' : `${ saved.toFixed( 1 ) }%`;
+	ratio.classList.toggle( '-smaller', saved !== null && saved > 0 );
+	ratio.classList.toggle( '-larger', saved !== null && saved < 0 );
 	colors.textContent = item.output ? String( item.output.colors ) : '—';
 	status.textContent = t( STATUS_LABELS[ item.status ] );
 	status.className = `Status -${ item.status }`;
